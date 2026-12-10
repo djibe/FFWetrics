@@ -1,0 +1,148 @@
+# Builds the FFWetrics metrics core:
+#   FFmpeg 9.0.2 (libavformat/libavcodec/libswscale) + libvmaf 3.2.0
+#   compiled to WebAssembly with pthreads.
+#
+# Usage (from repo root):
+#   docker build -f core/Dockerfile -t ffwetrics-core core
+#   docker run --rm -v "%cd%/static/cores:/out" ffwetrics-core
+
+FROM emscripten/emsdk:7.0.4
+
+ARG FFMPEG_VERSION=9.0.2
+ARG VMAF_VERSION=3.2.0
+ARG DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    git \
+    meson \
+    ninja-build \
+    pkg-config \
+    xz-utils \
+    xxd \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /build
+
+# ---------------------------------------------------------------------------
+# libvmaf
+# ---------------------------------------------------------------------------
+RUN git clone --depth 1 --branch "v${VMAF_VERSION}" https://github.com/Netflix/vmaf.git vmaf
+
+# libvmaf ships a global `swap` template in svm.cpp. With newer libc++
+# that name is found via ADL for std::__split_buffer<svm_node> and makes
+# `std::swap` calls ambiguous. Rename the helper to keep ADL quiet.
+RUN sed -i -E 's/\bswap\(/svm_swap(/g' vmaf/libvmaf/src/svm.cpp \
+    && grep -n "svm_swap" vmaf/libvmaf/src/svm.cpp | head -n 5
+
+COPY emscripten-cross.ini /build/emscripten-cross.ini
+
+RUN cd vmaf/libvmaf \
+    && meson setup build \
+      --cross-file /build/emscripten-cross.ini \
+      --buildtype=release \
+      --prefix=/opt/vmaf \
+      -Ddefault_library=static \
+      -Denable_asm=false \
+      -Denable_avx512=false \
+      -Denable_tests=false \
+      -Denable_docs=false \
+      -Denable_tools=false \
+      -Denable_cuda=false \
+      -Denable_nvtx=false \
+      -Denable_float=false \
+      -Dbuilt_in_models=true \
+    && ninja -C build -j"$(nproc)" \
+    && ninja -C build install
+
+# ---------------------------------------------------------------------------
+# FFmpeg
+# ---------------------------------------------------------------------------
+RUN curl -fsSL "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz" -o ffmpeg.tar.xz \
+    && tar -xf ffmpeg.tar.xz \
+    && mv "ffmpeg-${FFMPEG_VERSION}" ffmpeg
+
+RUN cd ffmpeg \
+    && emconfigure ./configure \
+      --prefix=/opt/ffmpeg \
+      --target-os=none \
+      --arch=x86_32 \
+      --enable-cross-compile \
+      --disable-asm \
+      --disable-stripping \
+      --disable-programs \
+      --disable-doc \
+      --disable-debug \
+      --disable-runtime-cpudetect \
+      --disable-autodetect \
+      --disable-network \
+      --disable-everything \
+      --disable-avdevice \
+      --disable-avfilter \
+      --disable-swresample \
+      --enable-avcodec \
+      --enable-avformat \
+      --enable-avutil \
+      --enable-swscale \
+      --enable-pthreads \
+      --enable-static \
+      --disable-shared \
+      --enable-protocol=file \
+      --enable-demuxer=mov,matroska,webm,avi,mpegts,flv,ogg \
+      --enable-decoder=h264,hevc,vp8,vp9,av1,prores,mpeg2video,mpeg4,flv \
+      --enable-parser=h264,hevc,vp8,vp9,av1,mpeg4video,mpegvideo \
+      --nm=emnm \
+      --ar=emar \
+      --ranlib=emranlib \
+      --cc=emcc \
+      --cxx=em++ \
+      --dep-cc=emcc \
+      --extra-cflags="-O3 -msimd128 -pthread" \
+      --extra-ldflags="-O3 -msimd128 -pthread" \
+    && emmake make -j"$(nproc)" \
+    && emmake make install
+
+# ---------------------------------------------------------------------------
+# FFWetrics bridge
+# ---------------------------------------------------------------------------
+COPY src /build/src
+
+RUN mkdir -p /out \
+    && em++ \
+      -O3 \
+      -msimd128 \
+      -pthread \
+      -std=c++17 \
+      -I/opt/ffmpeg/include \
+      -I/opt/vmaf/include \
+      /build/src/fw_core.cpp \
+      /opt/ffmpeg/lib/libavformat.a \
+      /opt/ffmpeg/lib/libavcodec.a \
+      /opt/ffmpeg/lib/libswscale.a \
+      /opt/ffmpeg/lib/libavutil.a \
+      /opt/vmaf/lib/libvmaf.a \
+      -lm \
+      -lembind \
+      -sMODULARIZE=1 \
+      -sEXPORT_ES6=1 \
+      -sEXPORT_NAME=createFFWetricsCore \
+      -sENVIRONMENT=worker \
+      -sNO_EXIT_RUNTIME=1 \
+      -sALLOW_MEMORY_GROWTH=0 \
+      -sINITIAL_MEMORY=536870912 \
+      -sMAXIMUM_MEMORY=1073741824 \
+      -sPTHREAD_POOL_SIZE=8 \
+      -sPTHREAD_POOL_SIZE_STRICT=0 \
+      -sSTACK_SIZE=8388608 \
+      -sWASM_BIGINT=1 \
+      -sFORCE_FILESYSTEM=1 \
+      -sASSERTIONS=0 \
+      -sEXPORTED_FUNCTIONS=_malloc,_free \
+      -sEXPORTED_RUNTIME_METHODS=FS,HEAP32,HEAPU8,WORKERFS \
+      --js-library /emsdk/upstream/emscripten/src/lib/libworkerfs.js \
+      -o /out/ffwetrics-core.mjs \
+    && ls -lh /out
+
+FROM scratch AS artifacts
+COPY --from=0 /out/ /

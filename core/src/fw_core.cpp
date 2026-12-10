@@ -1,0 +1,836 @@
+// FFWetrics metrics core
+// ----------------------
+// FFmpeg 9.0.2 libraries + libvmaf 3.2.0, compiled to WebAssembly.
+//
+// The core exposes a small blocking API to the browser worker:
+//   fw_probe(path) -> JSON
+//   fw_analyze(ref, dist, start, end, vmaf, psnr, ssim, model, step, threads) -> JSON
+//   fw_set_cancel_ptr(ptr)
+//
+// Frames are decoded, scaled, and fed to libvmaf without writing temporary
+// YUV files. Input files are mounted through Emscripten WORKERFS by the JS
+// worker, so they stay on disk and are read lazily.
+
+#include <emscripten/bind.h>
+#include <emscripten/em_js.h>
+
+extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
+#include <libavutil/avutil.h>
+#include <libavutil/error.h>
+#include <libavutil/imgutils.h>
+#include <libavutil/pixdesc.h>
+#include <libswscale/swscale.h>
+#include <libvmaf/libvmaf.h>
+}
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <iomanip>
+#include <sstream>
+#include <string>
+#include <vector>
+
+// ---------------------------------------------------------------------------
+// Cancellation + progress
+// ---------------------------------------------------------------------------
+
+static int *g_cancel_ptr = nullptr;
+
+static bool is_cancelled() {
+    return g_cancel_ptr != nullptr && *g_cancel_ptr != 0;
+}
+
+EM_JS(void, fw_emit_progress, (int current, int total), {
+    if (typeof self !== 'undefined' && self.postMessage) {
+        self.postMessage({ type: 'fw-progress', current: current, total: total });
+    }
+});
+
+// ---------------------------------------------------------------------------
+// JSON helpers
+// ---------------------------------------------------------------------------
+
+static std::string json_escape(const std::string &value) {
+    std::ostringstream out;
+    for (unsigned char c : value) {
+        switch (c) {
+        case '"': out << "\\\""; break;
+        case '\\': out << "\\\\"; break;
+        case '\b': out << "\\b"; break;
+        case '\f': out << "\\f"; break;
+        case '\n': out << "\\n"; break;
+        case '\r': out << "\\r"; break;
+        case '\t': out << "\\t"; break;
+        default:
+            if (c < 0x20) {
+                out << "\\u" << std::hex << std::setw(4) << std::setfill('0')
+                    << static_cast<int>(c) << std::dec;
+            } else {
+                out << static_cast<char>(c);
+            }
+        }
+    }
+    return out.str();
+}
+
+static std::string json_string(const std::string &value) {
+    return "\"" + json_escape(value) + "\"";
+}
+
+static std::string json_number(double value, int precision = 6) {
+    if (!std::isfinite(value)) {
+        return "null";
+    }
+    std::ostringstream out;
+    out << std::fixed << std::setprecision(precision) << value;
+    return out.str();
+}
+
+static std::string json_bool(bool value) {
+    return value ? "true" : "false";
+}
+
+static std::string error_json(const std::string &message) {
+    return "{\"ok\":false,\"error\":" + json_string(message) + "}";
+}
+
+static std::string av_error_string(int error_code) {
+    char buffer[AV_ERROR_MAX_STRING_SIZE] = {0};
+    av_strerror(error_code, buffer, sizeof(buffer));
+    return std::string(buffer);
+}
+
+// ---------------------------------------------------------------------------
+// Media probing
+// ---------------------------------------------------------------------------
+
+struct VideoInfo {
+    int width = 0;
+    int height = 0;
+    double fps = 0.0;
+    double duration = 0.0;
+    double bitrate = 0.0;
+    int bit_depth = 0;
+    int64_t frames = 0;
+    std::string codec;
+    std::string pixel_format;
+    std::string color_range;
+    std::string container;
+};
+
+static double stream_duration(AVFormatContext *fmt, AVStream *stream) {
+    if (fmt->duration != AV_NOPTS_VALUE && fmt->duration > 0) {
+        return static_cast<double>(fmt->duration) / AV_TIME_BASE;
+    }
+    if (stream->duration != AV_NOPTS_VALUE && stream->duration > 0) {
+        return static_cast<double>(stream->duration) * av_q2d(stream->time_base);
+    }
+    return 0.0;
+}
+
+static double stream_fps(AVFormatContext *fmt, AVStream *stream) {
+    AVRational rate = av_guess_frame_rate(fmt, stream, nullptr);
+    if (rate.num > 0 && rate.den > 0) {
+        return av_q2d(rate);
+    }
+    if (stream->avg_frame_rate.num > 0 && stream->avg_frame_rate.den > 0) {
+        return av_q2d(stream->avg_frame_rate);
+    }
+    return 0.0;
+}
+
+static bool probe_file(const std::string &path, VideoInfo &info, std::string &error) {
+    AVFormatContext *fmt = nullptr;
+    int ret = avformat_open_input(&fmt, path.c_str(), nullptr, nullptr);
+    if (ret < 0) {
+        error = "Could not open video: " + av_error_string(ret);
+        return false;
+    }
+
+    ret = avformat_find_stream_info(fmt, nullptr);
+    if (ret < 0) {
+        error = "Could not read stream info: " + av_error_string(ret);
+        avformat_close_input(&fmt);
+        return false;
+    }
+
+    int stream_index = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+    if (stream_index < 0) {
+        error = "No video stream found";
+        avformat_close_input(&fmt);
+        return false;
+    }
+
+    AVStream *stream = fmt->streams[stream_index];
+    AVCodecParameters *codecpar = stream->codecpar;
+    const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(static_cast<AVPixelFormat>(codecpar->format));
+
+    info.width = codecpar->width;
+    info.height = codecpar->height;
+    info.fps = stream_fps(fmt, stream);
+    info.duration = stream_duration(fmt, stream);
+    info.bitrate = fmt->bit_rate > 0 ? static_cast<double>(fmt->bit_rate)
+                                     : static_cast<double>(codecpar->bit_rate);
+    info.bit_depth = desc && desc->comp[0].depth > 0 ? desc->comp[0].depth : 8;
+    info.frames = stream->nb_frames > 0 ? stream->nb_frames : 0;
+    info.codec = avcodec_get_name(codecpar->codec_id);
+    const char *pix_fmt_name = av_get_pix_fmt_name(static_cast<AVPixelFormat>(codecpar->format));
+    info.pixel_format = pix_fmt_name ? pix_fmt_name : "unknown";
+    const char *range_name = av_color_range_name(codecpar->color_range);
+    info.color_range = range_name ? range_name : "unknown";
+    info.container = fmt->iformat && fmt->iformat->name ? fmt->iformat->name : "unknown";
+
+    avformat_close_input(&fmt);
+    return true;
+}
+
+static std::string video_info_json(const VideoInfo &info) {
+    std::ostringstream out;
+    out << "{";
+    out << "\"width\":" << info.width << ",";
+    out << "\"height\":" << info.height << ",";
+    out << "\"fps\":" << json_number(info.fps, 4) << ",";
+    out << "\"duration\":" << json_number(info.duration, 4) << ",";
+    out << "\"bitrate\":" << json_number(info.bitrate, 0) << ",";
+    out << "\"bitDepth\":" << info.bit_depth << ",";
+    out << "\"frames\":" << info.frames << ",";
+    out << "\"codec\":" << json_string(info.codec) << ",";
+    out << "\"pixelFormat\":" << json_string(info.pixel_format) << ",";
+    out << "\"colorRange\":" << json_string(info.color_range) << ",";
+    out << "\"container\":" << json_string(info.container);
+    out << "}";
+    return out.str();
+}
+
+// ---------------------------------------------------------------------------
+// Streaming frame reader
+// ---------------------------------------------------------------------------
+
+class FrameReader {
+public:
+    ~FrameReader() { close(); }
+
+    bool open(const std::string &path, double start, double end, std::string &error) {
+        close();
+
+        int ret = avformat_open_input(&fmt_, path.c_str(), nullptr, nullptr);
+        if (ret < 0) {
+            error = "Could not open video: " + av_error_string(ret);
+            return false;
+        }
+
+        ret = avformat_find_stream_info(fmt_, nullptr);
+        if (ret < 0) {
+            error = "Could not read stream info: " + av_error_string(ret);
+            close();
+            return false;
+        }
+
+        const AVCodec *codec = nullptr;
+        stream_index_ = av_find_best_stream(fmt_, AVMEDIA_TYPE_VIDEO, -1, -1, &codec, 0);
+        if (stream_index_ < 0 || codec == nullptr) {
+            error = "No decodable video stream found";
+            close();
+            return false;
+        }
+
+        AVStream *stream = fmt_->streams[stream_index_];
+        time_base_ = stream->time_base;
+        duration_ = stream_duration(fmt_, stream);
+
+        dec_ = avcodec_alloc_context3(codec);
+        if (!dec_) {
+            error = "Could not allocate decoder";
+            close();
+            return false;
+        }
+
+        ret = avcodec_parameters_to_context(dec_, stream->codecpar);
+        if (ret < 0) {
+            error = "Could not copy decoder parameters: " + av_error_string(ret);
+            close();
+            return false;
+        }
+
+        // Decoding is not the bottleneck; give the CPU to libvmaf instead of
+        // oversubscribing the Emscripten pthread pool with frame threads.
+        dec_->thread_count = 1;
+        dec_->thread_type = 0;
+
+        ret = avcodec_open2(dec_, codec, nullptr);
+        if (ret < 0) {
+            error = "Could not open decoder: " + av_error_string(ret);
+            close();
+            return false;
+        }
+
+        pkt_ = av_packet_alloc();
+        if (!pkt_) {
+            error = "Could not allocate packet";
+            close();
+            return false;
+        }
+
+        start_ = std::max(0.0, start);
+        end_ = end > 0.0 ? end : 1.0e12;
+        if (end_ <= start_) {
+            error = "Invalid comparison range";
+            close();
+            return false;
+        }
+
+        if (start_ > 0.0) {
+            int64_t ts = static_cast<int64_t>(start_ / av_q2d(time_base_));
+            ret = av_seek_frame(fmt_, stream_index_, ts, AVSEEK_FLAG_BACKWARD);
+            if (ret < 0) {
+                error = "Could not seek to start time: " + av_error_string(ret);
+                close();
+                return false;
+            }
+            avcodec_flush_buffers(dec_);
+        }
+
+        return true;
+    }
+
+    AVFrame *next(std::string &error) {
+        while (!eof_) {
+            if (is_cancelled()) {
+                return nullptr;
+            }
+
+            AVFrame *frame = av_frame_alloc();
+            if (!frame) {
+                error = "Could not allocate frame";
+                return nullptr;
+            }
+
+            int ret = avcodec_receive_frame(dec_, frame);
+            if (ret == 0) {
+                double timestamp = frame_timestamp(frame);
+                if (timestamp < start_ - 0.0005) {
+                    av_frame_free(&frame);
+                    continue;
+                }
+                if (timestamp > end_ + 0.0005) {
+                    av_frame_free(&frame);
+                    eof_ = true;
+                    return nullptr;
+                }
+                return frame;
+            }
+
+            if (ret == AVERROR_EOF) {
+                av_frame_free(&frame);
+                eof_ = true;
+                return nullptr;
+            }
+
+            if (ret != AVERROR(EAGAIN)) {
+                error = "Decode error: " + av_error_string(ret);
+                av_frame_free(&frame);
+                eof_ = true;
+                return nullptr;
+            }
+
+            av_frame_free(&frame);
+
+            ret = av_read_frame(fmt_, pkt_);
+            if (ret == AVERROR_EOF) {
+                avcodec_send_packet(dec_, nullptr);
+                continue;
+            }
+            if (ret < 0) {
+                error = "Read error: " + av_error_string(ret);
+                eof_ = true;
+                return nullptr;
+            }
+
+            if (pkt_->stream_index == stream_index_) {
+                ret = avcodec_send_packet(dec_, pkt_);
+                av_packet_unref(pkt_);
+                if (ret < 0 && ret != AVERROR(EAGAIN)) {
+                    error = "Could not send packet: " + av_error_string(ret);
+                    eof_ = true;
+                    return nullptr;
+                }
+            } else {
+                av_packet_unref(pkt_);
+            }
+        }
+
+        return nullptr;
+    }
+
+    void close() {
+        if (pkt_) {
+            av_packet_free(&pkt_);
+        }
+        if (dec_) {
+            avcodec_free_context(&dec_);
+        }
+        if (fmt_) {
+            avformat_close_input(&fmt_);
+        }
+        eof_ = false;
+        stream_index_ = -1;
+        frame_counter_ = 0;
+    }
+
+    double duration() const { return duration_; }
+
+    double timestamp(AVFrame *frame) {
+        int64_t ts = frame->best_effort_timestamp;
+        if (ts == AV_NOPTS_VALUE) {
+            ts = frame->pts;
+        }
+        if (ts == AV_NOPTS_VALUE) {
+            return static_cast<double>(frame_counter_++) / 30.0;
+        }
+        return static_cast<double>(ts) * av_q2d(time_base_);
+    }
+
+private:
+    double frame_timestamp(AVFrame *frame) { return timestamp(frame); }
+
+    AVFormatContext *fmt_ = nullptr;
+    AVCodecContext *dec_ = nullptr;
+    AVPacket *pkt_ = nullptr;
+    int stream_index_ = -1;
+    AVRational time_base_{1, 1};
+    double start_ = 0.0;
+    double end_ = 1.0e12;
+    double duration_ = 0.0;
+    int64_t frame_counter_ = 0;
+    bool eof_ = false;
+};
+
+// ---------------------------------------------------------------------------
+// Analysis
+// ---------------------------------------------------------------------------
+
+static SwsContext *make_sws(int src_w, int src_h, int src_format, int dst_w, int dst_h,
+                            bool scale) {
+    return sws_getContext(src_w, src_h, static_cast<AVPixelFormat>(src_format), dst_w, dst_h,
+                          AV_PIX_FMT_YUV420P, scale ? SWS_BICUBIC : SWS_POINT, nullptr,
+                          nullptr, nullptr);
+}
+
+static std::string fw_analyze_inner(std::string ref_path, std::string dist_path, double start,
+                                    double end, bool do_vmaf, bool do_psnr, bool do_ssim,
+                                    std::string model_name, int frame_step, int n_threads) {
+    if (!do_vmaf && !do_psnr && !do_ssim) {
+        return error_json("Select at least one metric");
+    }
+
+    if (frame_step < 1) {
+        frame_step = 1;
+    }
+    if (frame_step > 30) {
+        frame_step = 30;
+    }
+    if (n_threads < 1) {
+        n_threads = 1;
+    }
+    if (n_threads > 16) {
+        n_threads = 16;
+    }
+
+    VideoInfo ref_info;
+    VideoInfo dist_info;
+    std::string error;
+
+    // Probe first: this gives us the model size and mismatch warnings before
+    // opening both readers.
+    if (!probe_file(ref_path, ref_info, error)) {
+        return error_json("Reference: " + error);
+    }
+    if (!probe_file(dist_path, dist_info, error)) {
+        return error_json("Encoded: " + error);
+    }
+
+    if (model_name.empty()) {
+        model_name = (ref_info.width >= 3000 || ref_info.height >= 2000)
+                         ? "vmaf_4k_v0.6.1"
+                         : "vmaf_v0.6.1";
+    }
+
+    std::vector<std::string> warnings;
+    if (ref_info.width != dist_info.width || ref_info.height != dist_info.height) {
+        std::ostringstream warning;
+        warning << "Encoded resolution " << dist_info.width << "x" << dist_info.height
+                << " differs from reference " << ref_info.width << "x" << ref_info.height
+                << "; encoded video was scaled to the reference resolution.";
+        warnings.push_back(warning.str());
+    }
+    if (ref_info.fps > 0.0 && dist_info.fps > 0.0 &&
+        std::fabs(ref_info.fps - dist_info.fps) > 0.01) {
+        std::ostringstream warning;
+        warning << "Frame rate differs (" << std::fixed << std::setprecision(3) << ref_info.fps
+                << " vs " << dist_info.fps
+                << " fps); frames are paired by index, so results may be inaccurate.";
+        warnings.push_back(warning.str());
+    }
+    if (ref_info.duration > 0.0 && dist_info.duration > 0.0 &&
+        std::fabs(ref_info.duration - dist_info.duration) > 0.5) {
+        std::ostringstream warning;
+        warning << "Duration differs (" << std::fixed << std::setprecision(2)
+                << ref_info.duration << "s vs " << dist_info.duration
+                << "s); the overlapping range is compared.";
+        warnings.push_back(warning.str());
+    }
+    if (ref_info.bit_depth > 8 || dist_info.bit_depth > 8) {
+        warnings.push_back(
+            "Input is higher than 8-bit; this MVP core converts frames to 8-bit "
+            "YUV 4:2:0 before measuring.");
+    }
+    if (ref_info.color_range != dist_info.color_range) {
+        warnings.push_back("Color range differs between reference and encoded video.");
+    }
+
+    FrameReader ref_reader;
+    FrameReader dist_reader;
+    if (!ref_reader.open(ref_path, start, end, error)) {
+        return error_json("Reference: " + error);
+    }
+    if (!dist_reader.open(dist_path, start, end, error)) {
+        return error_json("Encoded: " + error);
+    }
+
+    VmafConfiguration vmaf_config = {VMAF_LOG_LEVEL_ERROR, static_cast<unsigned>(n_threads),
+                                     static_cast<unsigned>(frame_step), 0, 0};
+    VmafContext *vmaf = nullptr;
+    VmafModel *model = nullptr;
+    int ret = vmaf_init(&vmaf, vmaf_config);
+    if (ret < 0) {
+        return error_json("Could not initialize libvmaf");
+    }
+
+    if (do_vmaf) {
+        VmafModelConfig model_config;
+        model_config.name = "vmaf";
+        model_config.flags = 0;
+        ret = vmaf_model_load(&model, &model_config, model_name.c_str());
+        if (ret < 0) {
+            vmaf_close(vmaf);
+            return error_json("Could not load VMAF model " + model_name);
+        }
+        ret = vmaf_use_features_from_model(vmaf, model);
+        if (ret < 0) {
+            vmaf_model_destroy(model);
+            vmaf_close(vmaf);
+            return error_json("Could not register VMAF model features");
+        }
+    }
+
+    if (do_psnr) {
+        ret = vmaf_use_feature(vmaf, "psnr", nullptr);
+        if (ret < 0) {
+            if (model) vmaf_model_destroy(model);
+            vmaf_close(vmaf);
+            return error_json("Could not register PSNR feature");
+        }
+    }
+
+    if (do_ssim) {
+        // libvmaf 3.2 registers the SSIM extractor as "float_ssim"; it emits
+        // the "float_ssim" feature score.
+        ret = vmaf_use_feature(vmaf, "float_ssim", nullptr);
+        if (ret < 0) {
+            if (model) vmaf_model_destroy(model);
+            vmaf_close(vmaf);
+            return error_json("Could not register SSIM feature");
+        }
+    }
+
+    const int ref_width = ref_info.width;
+    const int ref_height = ref_info.height;
+    const double fps = ref_info.fps > 0.0 ? ref_info.fps : 30.0;
+    const double range_duration = end > 0.0 ? (end - start) : ref_info.duration;
+    const int estimated_frames = range_duration > 0.0
+                                     ? std::max(1, static_cast<int>(range_duration * fps))
+                                     : 0;
+
+    SwsContext *ref_sws = nullptr;
+    SwsContext *dist_sws = nullptr;
+    int ref_sws_format = -1;
+    int dist_sws_format = -1;
+    int dist_sws_width = 0;
+    int dist_sws_height = 0;
+
+    std::vector<double> frame_times;
+    frame_times.reserve(estimated_frames > 0 ? estimated_frames : 1024);
+
+    int index = 0;
+    bool cancelled = false;
+    bool decode_error = false;
+    int last_progress = -1;
+
+    while (true) {
+        if (is_cancelled()) {
+            cancelled = true;
+            break;
+        }
+
+        AVFrame *ref_frame = ref_reader.next(error);
+        if (!ref_frame) {
+            if (!error.empty()) decode_error = true;
+            break;
+        }
+
+        AVFrame *dist_frame = dist_reader.next(error);
+        if (!dist_frame) {
+            av_frame_free(&ref_frame);
+            if (!error.empty()) decode_error = true;
+            break;
+        }
+
+        if (ref_frame->format != ref_sws_format) {
+            if (ref_sws) sws_freeContext(ref_sws);
+            ref_sws = make_sws(ref_frame->width, ref_frame->height, ref_frame->format, ref_width,
+                               ref_height, false);
+            ref_sws_format = ref_frame->format;
+            if (!ref_sws) {
+                av_frame_free(&ref_frame);
+                av_frame_free(&dist_frame);
+                decode_error = true;
+                error = "Could not create reference scaler";
+                break;
+            }
+        }
+
+        const bool needs_scale = dist_frame->width != ref_width ||
+                                 dist_frame->height != ref_height ||
+                                 dist_frame->format != dist_sws_format;
+        if (needs_scale) {
+            if (dist_sws) sws_freeContext(dist_sws);
+            dist_sws = make_sws(dist_frame->width, dist_frame->height, dist_frame->format,
+                                ref_width, ref_height, true);
+            dist_sws_format = dist_frame->format;
+            dist_sws_width = dist_frame->width;
+            dist_sws_height = dist_frame->height;
+            if (!dist_sws) {
+                av_frame_free(&ref_frame);
+                av_frame_free(&dist_frame);
+                decode_error = true;
+                error = "Could not create encoded scaler";
+                break;
+            }
+        }
+
+        VmafPicture ref_pic;
+        VmafPicture dist_pic;
+        if (vmaf_picture_alloc(&ref_pic, VMAF_PIX_FMT_YUV420P, 8, ref_width, ref_height) < 0) {
+            av_frame_free(&ref_frame);
+            av_frame_free(&dist_frame);
+            decode_error = true;
+            error = "Could not allocate reference VMAF picture";
+            break;
+        }
+        if (vmaf_picture_alloc(&dist_pic, VMAF_PIX_FMT_YUV420P, 8, ref_width, ref_height) < 0) {
+            vmaf_picture_unref(&ref_pic);
+            av_frame_free(&ref_frame);
+            av_frame_free(&dist_frame);
+            decode_error = true;
+            error = "Could not allocate encoded VMAF picture";
+            break;
+        }
+
+        int ref_stride[4] = {static_cast<int>(ref_pic.stride[0]),
+                             static_cast<int>(ref_pic.stride[1]),
+                             static_cast<int>(ref_pic.stride[2]), 0};
+        int dist_stride[4] = {static_cast<int>(dist_pic.stride[0]),
+                              static_cast<int>(dist_pic.stride[1]),
+                              static_cast<int>(dist_pic.stride[2]), 0};
+
+        uint8_t *ref_dst[4] = {static_cast<uint8_t *>(ref_pic.data[0]),
+                               static_cast<uint8_t *>(ref_pic.data[1]),
+                               static_cast<uint8_t *>(ref_pic.data[2]), nullptr};
+        uint8_t *dist_dst[4] = {static_cast<uint8_t *>(dist_pic.data[0]),
+                                static_cast<uint8_t *>(dist_pic.data[1]),
+                                static_cast<uint8_t *>(dist_pic.data[2]), nullptr};
+
+        sws_scale(ref_sws, ref_frame->data, ref_frame->linesize, 0, ref_frame->height,
+                  ref_dst, ref_stride);
+        sws_scale(dist_sws, dist_frame->data, dist_frame->linesize, 0, dist_frame->height,
+                  dist_dst, dist_stride);
+
+        frame_times.push_back(ref_reader.timestamp(ref_frame));
+
+        ret = vmaf_read_pictures(vmaf, &ref_pic, &dist_pic, static_cast<unsigned>(index));
+
+        av_frame_free(&ref_frame);
+        av_frame_free(&dist_frame);
+
+        if (ret < 0) {
+            decode_error = true;
+            error = "libvmaf could not read frames";
+            break;
+        }
+
+        index++;
+        if (index != last_progress && (index % 5 == 0 || index == 1)) {
+            last_progress = index;
+            fw_emit_progress(index, estimated_frames);
+        }
+    }
+
+    if (ref_sws) sws_freeContext(ref_sws);
+    if (dist_sws) sws_freeContext(dist_sws);
+
+    // Flush the feature extractors. With n_threads > 1, per-frame scores only
+    // become available after this point.
+    if (!cancelled && !decode_error && index > 0) {
+        fw_emit_progress(index, estimated_frames);
+        ret = vmaf_read_pictures(vmaf, nullptr, nullptr, 0);
+        if (ret < 0) {
+            decode_error = true;
+            error = "libvmaf could not flush";
+        }
+    }
+
+    std::ostringstream frames;
+    frames << "[";
+    bool first_frame = true;
+
+    if (!cancelled && !decode_error && index > 0) {
+        for (int i = 0; i < index; i++) {
+            if (is_cancelled()) {
+                cancelled = true;
+                break;
+            }
+            if (frame_step > 1 && (i % frame_step) != 0) {
+                continue;
+            }
+
+            double vmaf_score = std::nan("");
+            double psnr_score = std::nan("");
+            double ssim_score = std::nan("");
+
+            if (do_vmaf && model) {
+                double score = 0.0;
+                if (vmaf_score_at_index(vmaf, model, &score, static_cast<unsigned>(i)) == 0) {
+                    vmaf_score = score;
+                }
+            }
+
+            if (do_psnr) {
+                double y = 0.0, cb = 0.0, cr = 0.0;
+                int e1 = vmaf_feature_score_at_index(vmaf, "psnr_y", &y,
+                                                     static_cast<unsigned>(i));
+                int e2 = vmaf_feature_score_at_index(vmaf, "psnr_cb", &cb,
+                                                     static_cast<unsigned>(i));
+                int e3 = vmaf_feature_score_at_index(vmaf, "psnr_cr", &cr,
+                                                     static_cast<unsigned>(i));
+                if (e1 == 0 && e2 == 0 && e3 == 0) {
+                    // Match FFMetrics / ffmpeg's `psnr_avg`: the arithmetic mean
+                    // of the luma and two chroma plane PSNRs.
+                    psnr_score = (y + cb + cr) / 3.0;
+                }
+            }
+
+            if (do_ssim) {
+                double score = 0.0;
+                if (vmaf_feature_score_at_index(vmaf, "float_ssim", &score,
+                                                static_cast<unsigned>(i)) == 0) {
+                    ssim_score = score;
+                }
+            }
+
+            if (!first_frame) {
+                frames << ",";
+            }
+            first_frame = false;
+
+            frames << "{";
+            frames << "\"i\":" << i << ",";
+            frames << "\"t\":" << json_number(frame_times[i], 4) << ",";
+            frames << "\"vmaf\":" << json_number(vmaf_score, 4) << ",";
+            frames << "\"psnr\":" << json_number(psnr_score, 4) << ",";
+            frames << "\"ssim\":" << json_number(ssim_score, 6);
+            frames << "}";
+        }
+    }
+    frames << "]";
+
+    if (model) {
+        vmaf_model_destroy(model);
+    }
+    vmaf_close(vmaf);
+
+    if (cancelled) {
+        return error_json("cancelled");
+    }
+
+    if (decode_error) {
+        return error_json(error.empty() ? "Decode failed" : error);
+    }
+
+    if (index == 0) {
+        return error_json("No frames decoded in the selected range");
+    }
+
+    std::ostringstream warnings_json;
+    warnings_json << "[";
+    for (size_t i = 0; i < warnings.size(); i++) {
+        if (i > 0) warnings_json << ",";
+        warnings_json << json_string(warnings[i]);
+    }
+    warnings_json << "]";
+
+    std::ostringstream result;
+    result << "{";
+    result << "\"ok\":true,";
+    result << "\"ref\":" << video_info_json(ref_info) << ",";
+    result << "\"dist\":" << video_info_json(dist_info) << ",";
+    result << "\"model\":" << json_string(do_vmaf ? model_name : "") << ",";
+    result << "\"start\":" << json_number(start, 4) << ",";
+    result << "\"end\":" << json_number(end > 0.0 ? end : ref_info.duration, 4) << ",";
+    result << "\"frameStep\":" << frame_step << ",";
+    result << "\"threads\":" << n_threads << ",";
+    result << "\"decodedFrames\":" << index << ",";
+    result << "\"frames\":" << frames.str() << ",";
+    result << "\"warnings\":" << warnings_json.str();
+    result << "}";
+    return result.str();
+}
+
+static std::string fw_analyze(std::string ref_path, std::string dist_path, double start,
+                              double end, bool do_vmaf, bool do_psnr, bool do_ssim,
+                              std::string model_name, int frame_step, int n_threads) {
+    return fw_analyze_inner(std::move(ref_path), std::move(dist_path), start, end, do_vmaf,
+                            do_psnr, do_ssim, std::move(model_name), frame_step, n_threads);
+}
+
+// ---------------------------------------------------------------------------
+// Public API
+// ---------------------------------------------------------------------------
+
+static std::string fw_probe(std::string path) {
+    VideoInfo info;
+    std::string error;
+    if (!probe_file(path, info, error)) {
+        return error_json(error);
+    }
+    return "{\"ok\":true,\"info\":" + video_info_json(info) + "}";
+}
+
+static void fw_set_cancel_ptr(unsigned int ptr) {
+    g_cancel_ptr = reinterpret_cast<int *>(static_cast<uintptr_t>(ptr));
+}
+
+static std::string fw_version() {
+    return std::string("FFmpeg ") + av_version_info() + " / libvmaf " + vmaf_version();
+}
+
+EMSCRIPTEN_BINDINGS(ffwetrics_core) {
+    emscripten::function("fw_probe", &fw_probe);
+    emscripten::function("fw_analyze", &fw_analyze);
+    emscripten::function("fw_set_cancel_ptr", &fw_set_cancel_ptr);
+    emscripten::function("fw_version", &fw_version);
+}

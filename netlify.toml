@@ -1,0 +1,23 @@
+[build]
+  command = "pnpm build"
+  publish = "build"
+
+[build.environment]
+  NODE_VERSION = "22"
+  PNPM_VERSION = "10"
+
+# SharedArrayBuffer (pthreads inside the metrics core) requires a
+# cross-origin isolated document.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Cross-Origin-Opener-Policy = "same-origin"
+    Cross-Origin-Embedder-Policy = "require-corp"
+    Cross-Origin-Resource-Policy = "cross-origin"
+    X-Content-Type-Options = "nosniff"
+
+# The wasm core is content-addressed by version in its path.
+[[headers]]
+  for = "/cores/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"

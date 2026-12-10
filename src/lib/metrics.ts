@@ -1,0 +1,331 @@
+import type {
+	AnalysisResult,
+	ChartSeries,
+	FrameMetric,
+	MediaItem,
+	MetricKey,
+	MetricStats,
+	MetricsSelection,
+	RunState
+} from './types';
+
+export interface MetricDefinition {
+	key: MetricKey;
+	label: string;
+	shortLabel: string;
+	unit: string;
+	color: string;
+	digits: number;
+	min: number;
+	max: number;
+	description: string;
+}
+
+export const METRICS: MetricDefinition[] = [
+	{
+		key: 'vmaf',
+		label: 'VMAF',
+		shortLabel: 'VMAF',
+		unit: '',
+		color: '#22d3ee',
+		digits: 2,
+		min: 0,
+		max: 100,
+		description: 'Netflix perceptual quality model'
+	},
+	{
+		key: 'psnr',
+		label: 'PSNR',
+		shortLabel: 'PSNR',
+		unit: 'dB',
+		color: '#a78bfa',
+		digits: 2,
+		min: 0,
+		max: 60,
+		description: 'Peak signal-to-noise ratio, Y/Cb/Cr average'
+	},
+	{
+		key: 'ssim',
+		label: 'SSIM',
+		shortLabel: 'SSIM',
+		unit: '',
+		color: '#34d399',
+		digits: 4,
+		min: 0,
+		max: 1,
+		description: 'Structural similarity index'
+	}
+];
+
+export const RUN_COLORS = [
+	'#22d3ee',
+	'#a78bfa',
+	'#34d399',
+	'#fbbf24',
+	'#fb7185',
+	'#60a5fa',
+	'#f472b6',
+	'#a3e635',
+	'#f97316',
+	'#2dd4bf'
+];
+
+export function metricDefinition(key: MetricKey): MetricDefinition {
+	return METRICS.find((metric) => metric.key === key) ?? METRICS[0];
+}
+
+export function runColor(index: number): string {
+	return RUN_COLORS[index % RUN_COLORS.length];
+}
+
+export function valuesFor(frames: FrameMetric[], metric: MetricKey): number[] {
+	const values: number[] = [];
+	for (const frame of frames) {
+		const value = frame[metric];
+		if (value !== null && Number.isFinite(value)) {
+			values.push(value);
+		}
+	}
+	return values;
+}
+
+export function percentile(sorted: number[], p: number): number {
+	if (sorted.length === 0) return Number.NaN;
+	if (sorted.length === 1) return sorted[0];
+	const index = ((sorted.length - 1) * p) / 100;
+	const low = Math.floor(index);
+	const high = Math.ceil(index);
+	const weight = index - low;
+	return sorted[low] + (sorted[high] - sorted[low]) * weight;
+}
+
+export function computeStats(values: number[]): MetricStats {
+	const finite = values.filter((value) => Number.isFinite(value));
+	if (finite.length === 0) {
+		return {
+			count: 0,
+			mean: Number.NaN,
+			min: Number.NaN,
+			max: Number.NaN,
+			p1: Number.NaN,
+			p5: Number.NaN,
+			p95: Number.NaN,
+			p99: Number.NaN
+		};
+	}
+	const sorted = [...finite].sort((a, b) => a - b);
+	const sum = finite.reduce((total, value) => total + value, 0);
+	return {
+		count: finite.length,
+		mean: sum / finite.length,
+		min: sorted[0],
+		max: sorted[sorted.length - 1],
+		p1: percentile(sorted, 1),
+		p5: percentile(sorted, 5),
+		p95: percentile(sorted, 95),
+		p99: percentile(sorted, 99)
+	};
+}
+
+export function statsFor(result: AnalysisResult | undefined, metric: MetricKey): MetricStats {
+	if (!result) return computeStats([]);
+	return computeStats(valuesFor(result.frames, metric));
+}
+
+export function worstFrame(result: AnalysisResult | undefined, metric: MetricKey): FrameMetric | null {
+	if (!result || result.frames.length === 0) return null;
+	let worst: FrameMetric | null = null;
+	for (const frame of result.frames) {
+		const value = frame[metric];
+		if (value === null || !Number.isFinite(value)) continue;
+		if (!worst) {
+			worst = frame;
+			continue;
+		}
+		const worstValue = worst[metric];
+		if (worstValue === null || value < worstValue) {
+			worst = frame;
+		}
+	}
+	return worst;
+}
+
+export function bestFrame(result: AnalysisResult | undefined, metric: MetricKey): FrameMetric | null {
+	if (!result || result.frames.length === 0) return null;
+	let best: FrameMetric | null = null;
+	for (const frame of result.frames) {
+		const value = frame[metric];
+		if (value === null || !Number.isFinite(value)) continue;
+		if (!best) {
+			best = frame;
+			continue;
+		}
+		const bestValue = best[metric];
+		if (bestValue === null || value > bestValue) {
+			best = frame;
+		}
+	}
+	return best;
+}
+
+export function frameAt(result: AnalysisResult | undefined, index: number): FrameMetric | null {
+	if (!result || result.frames.length === 0) return null;
+	return result.frames[Math.max(0, Math.min(result.frames.length - 1, index))] ?? null;
+}
+
+export function frameIndexAtTime(result: AnalysisResult | undefined, time: number): number {
+	if (!result || result.frames.length === 0) return 0;
+	let closest = 0;
+	let distance = Number.POSITIVE_INFINITY;
+	for (let i = 0; i < result.frames.length; i++) {
+		const current = Math.abs(result.frames[i].t - time);
+		if (current < distance) {
+			distance = current;
+			closest = i;
+		}
+	}
+	return closest;
+}
+
+export function buildChartSeries(
+	encoded: MediaItem[],
+	runStates: Record<string, RunState>
+): ChartSeries[] {
+	const series: ChartSeries[] = [];
+	for (let i = 0; i < encoded.length; i++) {
+		const item = encoded[i];
+		const state = runStates[item.id];
+		if (state?.status === 'done' && state.result) {
+			series.push({
+				id: item.id,
+				label: item.name,
+				color: runColor(i),
+				frames: state.result.frames
+			});
+		}
+	}
+	return series;
+}
+
+export function selectedMetrics(selection: MetricsSelection): MetricKey[] {
+	return METRICS.filter((metric) => selection[metric.key]).map((metric) => metric.key);
+}
+
+export function toCsv(source: MediaItem | null, encoded: MediaItem[], runStates: Record<string, RunState>): string {
+	const lines: string[] = [];
+	lines.push(
+		[
+			'run',
+			'frame',
+			'time_seconds',
+			'vmaf',
+			'psnr',
+			'ssim',
+			'reference',
+			'reference_width',
+			'reference_height',
+			'encoded_width',
+			'encoded_height'
+		].join(',')
+	);
+
+	for (const item of encoded) {
+		const state = runStates[item.id];
+		const result = state?.result;
+		if (!result) continue;
+		for (const frame of result.frames) {
+			lines.push(
+				[
+					escape(item.name),
+					frame.i,
+					frame.t.toFixed(4),
+					frame.vmaf ?? '',
+					frame.psnr ?? '',
+					frame.ssim ?? '',
+					escape(source?.name ?? ''),
+					result.ref.width,
+					result.ref.height,
+					result.dist.width,
+					result.dist.height
+				].join(',')
+			);
+		}
+	}
+	return lines.join('\n');
+}
+
+function escape(value: string): string {
+	if (/[",\n\r]/.test(value)) {
+		return `"${value.replace(/"/g, '""')}"`;
+	}
+	return value;
+}
+
+export interface SummaryExport {
+	generatedAt: string;
+	source: {
+		name: string;
+		size: number;
+		width?: number;
+		height?: number;
+		duration?: number;
+	} | null;
+	settings: {
+		start: number;
+		end: number;
+		frameStep: number;
+		metrics: MetricKey[];
+	};
+	runs: Array<{
+		name: string;
+		status: string;
+		model?: string;
+		warnings?: string[];
+		frames?: number;
+		stats?: Record<string, MetricStats>;
+		error?: string;
+	}>;
+}
+
+export function buildSummaryExport(
+	source: MediaItem | null,
+	encoded: MediaItem[],
+	runStates: Record<string, RunState>,
+	settings: { start: number; end: number; frameStep: number; metrics: MetricKey[] }
+): SummaryExport {
+	return {
+		generatedAt: new Date().toISOString(),
+		source: source
+			? {
+					name: source.name,
+					size: source.size,
+					width: source.width,
+					height: source.height,
+					duration: source.duration
+				}
+			: null,
+		settings,
+		runs: encoded.map((item) => {
+			const state = runStates[item.id];
+			const result = state?.result;
+			const stats: Record<string, MetricStats> = {};
+			if (result) {
+				for (const metric of METRICS) {
+					const metricStats = statsFor(result, metric.key);
+					if (metricStats.count > 0) {
+						stats[metric.key] = metricStats;
+					}
+				}
+			}
+			return {
+				name: item.name,
+				status: state?.status ?? 'idle',
+				model: result?.model,
+				warnings: result?.warnings,
+				frames: result?.frames.length,
+				stats: Object.keys(stats).length ? stats : undefined,
+				error: state?.error
+			};
+		})
+	};
+}
