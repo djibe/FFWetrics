@@ -1,0 +1,129 @@
+# AGENTS.md
+
+Guidance for AI coding agents working in this repository.
+
+## Project
+
+FFWetrics is a browser-only video quality metrics tool inspired by FFMetrics. A user drops
+one reference video plus any number of encodes, optionally trims the range, and gets per-frame
+**VMAF**, **PSNR** and **SSIM**. Everything runs locally in the browser; there is no backend,
+no upload and no analytics.
+
+- Stack: SvelteKit 3, Svelte 5 (runes), TypeScript (strict), Vite 8, Tailwind CSS 4,
+  Vitest, Playwright.
+- Rendering: static SPA (`adapter-static`, `prerender = true`, `ssr = false`).
+- Package manager: `pnpm` (do not use npm/yarn to install).
+- Metrics core: a committed Emscripten/WebAssembly build of FFmpeg 9.0.2 +
+  libvmaf 3.2.0 with pthreads.
+
+Read `README.md` for the user-facing description and `core/Dockerfile` for exact core
+build flags.
+
+## Commands
+
+Run from the repository root.
+
+```bash
+pnpm install          # install dependencies
+pnpm dev              # dev server on http://localhost:5173
+pnpm build            # production build into build/
+pnpm preview          # serve the production build
+pnpm check            # svelte-kit sync + svelte-check (types/Svelte diagnostics)
+pnpm test:unit        # Vitest (run once: pnpm test:unit -- --run)
+pnpm test:e2e         # Playwright (installs browsers, builds + previews, runs *.e2e.ts)
+pnpm test             # unit then e2e
+pnpm core:build       # rebuild the WASM core (requires Docker Desktop)
+```
+
+Manual end-to-end smoke test (uses clips in `test-media/`):
+
+```bash
+pnpm build && pnpm preview    # terminal 1
+node scripts/smoke.mjs        # terminal 2 (BASE_URL overrides http://localhost:4173)
+```
+
+Only rebuild the core when changing `core/`; the prebuilt artifacts are committed so normal
+development and Netlify deploys do not need Docker.
+
+## Repository layout
+
+```
+src/
+  routes/                 SvelteKit entry (single page, no SSR)
+    +layout.ts            prerender = true, ssr = false
+    +page.svelte          page composition
+  lib/
+    app.svelte.ts         AppStore: reactive UI state and run orchestration
+    engine.ts             MetricsEngine: worker lifecycle, messaging, probe/run/cancel
+    metrics.ts            metric defs, stats, CSV/JSON export, chart series
+    format.ts             display formatters
+    media.ts              File -> MediaItem helpers and validation
+    types.ts              shared domain types
+    workers/
+      metrics.worker.ts   dedicated worker: loads WASM core, mounts files, calls fw_*
+    components/           Svelte 5 components (Dropzone, chart, results, trim, etc.)
+core/
+  Dockerfile              Emscripten build of FFmpeg + libvmaf + bridge
+  src/fw_core.cpp         C++ bridge: fw_probe, fw_analyze, fw_set_cancel_ptr
+  emscripten-cross.ini    meson cross file for libvmaf
+static/cores/ffmpeg-9.0.2-libvmaf-3.2.0/
+                          committed ffwetrics-core.mjs + .wasm (do not hand-edit)
+scripts/smoke.mjs         full browser smoke run against a preview build
+test-media/               small clips used by smoke/e2e
+```
+
+Import shared code through the `#lib/*` alias (e.g. `import { formatBytes } from '#lib/format'`).
+
+## Architecture notes
+
+- UI state lives in `src/lib/app.svelte.ts` as a single reactive class using Svelte 5 runes
+  (`$state`, `$derived`, `$derived.by`). Components receive props/callbacks; there are no
+  Svelte stores.
+- `MetricsEngine` (`src/lib/engine.ts`) owns the worker. It posts `init`, `probe` and
+  `analyze` messages and resolves pending promises from typed worker messages. There is at
+  most one analysis in flight.
+- The worker loads `ffwetrics-core.mjs` from `static/cores/...`, allocates a 4-byte cancel
+  flag, and exposes the core's `SharedArrayBuffer`. Cancellation is an `Atomics` flag read
+  by the C++ decode loop; progress is posted from inside that loop.
+- Media files are mounted through Emscripten `WORKERFS`, so bytes stay on disk and are read
+  lazily. Do not copy whole files into the WASM heap.
+- The C++ bridge decodes both streams, scales with `libswscale`, and feeds `VmafPicture`s
+  directly to libvmaf. No temporary YUV files.
+- Encodes are analysed sequentially to keep memory bounded. Per-frame scores are read after
+  the libvmaf flush, which is required for multithreaded runs.
+- The pipeline is 8-bit YUV 4:2:0; higher bit depth/HDR input is converted and reported as a
+  warning rather than measured natively.
+
+## Conventions
+
+- Formatting matches the existing code: tabs for indentation, single quotes, semicolons,
+  trailing commas where the codebase already uses them. There is no Prettier/ESLint config;
+  keep diffs consistent with surrounding files.
+- TypeScript is strict. Prefer explicit domain types from `src/lib/types.ts` and avoid `any`.
+- Svelte components use runes and `$props()`. Do not introduce legacy reactive syntax
+  (`export let`, `$:`) or Svelte stores.
+- Keep decoding/metric work inside the worker; the main thread handles UI only.
+- Unit tests live beside modules as `*.spec.ts` (Vitest, Node environment). Browser flows use
+  `*.e2e.ts` (Playwright). Export/stat logic belongs in pure functions in `metrics.ts`/
+  `format.ts` so it stays testable.
+- User-visible strings and formatting go through `format.ts` helpers where they exist.
+- Never hand-edit generated core artifacts in `static/cores/`; change `core/` and run
+  `pnpm core:build`.
+
+## Environment gotchas
+
+- `SharedArrayBuffer`/pthreads require cross-origin isolation. `vite.config.ts` sets
+  COOP/COEP for dev and preview; `netlify.toml` sets them in production. If the engine fails
+  to start locally, check those headers first.
+- Chromium is the supported browser for the current MVP.
+- The core is memory-hungry (`INITIAL_MEMORY` 512 MB, max 1 GB). Avoid parallel analyses and
+  avoid unnecessary retained frame data.
+- `core:build` requires Docker Desktop and writes directly to `static/cores/`; expect large
+  binary diffs when the core changes.
+
+## Verification checklist
+
+- Logic/type change: `pnpm check` and `pnpm test:unit`.
+- UI or worker change: also run `pnpm test:e2e` (or the manual smoke run).
+- Core change: rebuild with `pnpm core:build`, then run the smoke test against a fresh
+  `pnpm build && pnpm preview`.
