@@ -13,7 +13,7 @@ no upload and no analytics.
   Vitest, Playwright.
 - Rendering: static SPA (`adapter-static`, `prerender = true`, `ssr = false`).
 - Package manager: `pnpm` (do not use npm/yarn to install).
-- Metrics core: a committed Emscripten/WebAssembly build of FFmpeg 9.0.2 +
+- Metrics core: a committed Emscripten/WebAssembly build of FFmpeg 9.0.3 +
   libvmaf 3.2.0 + dav1d 1.5.5 with pthreads. dav1d is the software AV1 decoder; FFmpeg 9's
   native `av1` decoder only wraps hardware acceleration and must not be enabled.
 
@@ -67,7 +67,7 @@ core/
   Dockerfile              Emscripten build of FFmpeg + dav1d + libvmaf + bridge
   src/fw_core.cpp         C++ bridge: fw_probe, fw_analyze, fw_set_cancel_ptr
   emscripten-cross.ini    meson cross file for libvmaf and dav1d
-static/cores/ffmpeg-9.0.2-libvmaf-3.2.0/
+static/cores/ffmpeg-9.0.3-libvmaf-3.2.0/
                           committed ffwetrics-core.mjs + .wasm (do not hand-edit)
 scripts/smoke.mjs         full browser smoke run against a preview build
 test-media/               small clips used by smoke/e2e

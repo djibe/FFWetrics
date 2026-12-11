@@ -13,7 +13,7 @@ uploads, no backend, no analytics.
 ## What it does
 
 - **Real metrics, not estimates** — a custom WebAssembly core built from
-  **FFmpeg 9.0.2** (`libavformat`, `libavcodec`, `libswscale`), **dav1d 1.5.5** and
+  **FFmpeg 9.0.3** (`libavformat`, `libavcodec`, `libswscale`), **dav1d 1.5.5** and
   **libvmaf 3.2.0**.
 - **AV1 in software** — FFmpeg 9's native AV1 decoder is hardware-only, so the core links
   dav1d instead; AV1 encodes are scored like any other codec.
@@ -49,7 +49,7 @@ Open http://localhost:5173.
 
 ### Building the WASM core
 
-The prebuilt core is committed under `static/cores/ffmpeg-9.0.2-libvmaf-3.2.0/`, so you only
+The prebuilt core is committed under `static/cores/ffmpeg-9.0.3-libvmaf-3.2.0/`, so you only
 need this if you change `core/`.
 
 Docker Desktop must be running:
@@ -58,8 +58,8 @@ Docker Desktop must be running:
 pnpm core:build
 ```
 
-This builds FFmpeg 9.0.2, dav1d 1.5.5 and libvmaf 3.2.0 with Emscripten and writes
-`ffwetrics-core.mjs` + `ffwetrics-core.wasm` into `static/cores/ffmpeg-9.0.2-libvmaf-3.2.0/`.
+This builds FFmpeg 9.0.3, dav1d 1.5.5 and libvmaf 3.2.0 with Emscripten and writes
+`ffwetrics-core.mjs` + `ffwetrics-core.wasm` into `static/cores/ffmpeg-9.0.3-libvmaf-3.2.0/`.
 
 ### Tests
 

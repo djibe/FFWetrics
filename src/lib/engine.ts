@@ -235,7 +235,7 @@ class MetricsEngine {
 
 		const worker = this.ensureWorker();
 		const coreDir = new URL(
-			`${import.meta.env.BASE_URL}cores/ffmpeg-9.0.2-libvmaf-3.2.0/`,
+			`${import.meta.env.BASE_URL}cores/ffmpeg-9.0.3-libvmaf-3.2.0/`,
 			document.baseURI
 		).href;
 

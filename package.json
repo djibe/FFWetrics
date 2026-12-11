@@ -27,7 +27,7 @@
 		"test:unit": "vitest",
 		"test": "npm run test:unit -- --run && npm run test:e2e",
 		"test:e2e": "playwright install && playwright test",
-		"core:build": "docker buildx build --target artifacts --output type=local,dest=static/cores/ffmpeg-9.0.2-libvmaf-3.2.0 -f core/Dockerfile core",
+		"core:build": "docker buildx build --target artifacts --output type=local,dest=static/cores/ffmpeg-9.0.3-libvmaf-3.2.0 -f core/Dockerfile core",
 		"seo:assets": "node scripts/gen-seo-assets.mjs"
 	},
 	"devDependencies": {

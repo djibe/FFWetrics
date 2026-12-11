@@ -1,6 +1,6 @@
 // FFWetrics metrics core
 // ----------------------
-// FFmpeg 9.0.2 libraries + libvmaf 3.2.0, compiled to WebAssembly.
+// FFmpeg 9.0.3 libraries + libvmaf 3.2.0, compiled to WebAssembly.
 //
 // The core exposes a small blocking API to the browser worker:
 //   fw_probe(path) -> JSON

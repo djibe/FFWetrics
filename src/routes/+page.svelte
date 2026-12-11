@@ -401,7 +401,7 @@
 					</ul>
 					<div class="hero-badges">
 						<span>Chromium</span>
-						<span>WASM · FFmpeg 9.0.2</span>
+						<span>WASM · FFmpeg 9.0.3</span>
 						<span>libvmaf 3.2.0</span>
 						<span>100% local</span>
 					</div>

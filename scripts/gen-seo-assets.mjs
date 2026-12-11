@@ -185,7 +185,7 @@ const ogHtml = `<!doctype html>
 			</svg>
 		</section>
 		<footer>
-			<span>FFmpeg 9.0.2</span><span class="dot-sep"></span>
+			<span>FFmpeg 9.0.3</span><span class="dot-sep"></span>
 			<span>libvmaf 3.2.0</span><span class="dot-sep"></span>
 			<span>AV1 · HEVC · H.264 · VP9</span>
 			<span class="url">ffwetrics.netlify.app</span>

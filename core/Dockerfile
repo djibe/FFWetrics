@@ -1,5 +1,5 @@
 # Builds the FFWetrics metrics core:
-#   FFmpeg 9.0.2 (libavformat/libavcodec/libswscale) + libvmaf 3.2.0
+#   FFmpeg 9.0.3 (libavformat/libavcodec/libswscale) + libvmaf 3.2.0
 #   + dav1d 1.5.5 (software AV1), compiled to WebAssembly with pthreads.
 #
 # Usage (from repo root):
@@ -8,7 +8,7 @@
 
 FROM emscripten/emsdk:7.0.4
 
-ARG FFMPEG_VERSION=9.0.2
+ARG FFMPEG_VERSION=9.0.3
 ARG VMAF_VERSION=3.2.0
 ARG DAV1D_VERSION=1.5.5
 ARG DEBIAN_FRONTEND=noninteractive
