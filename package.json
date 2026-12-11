@@ -1,12 +1,14 @@
 {
 	"name": "ffwetrics",
-	"version": "0.0.1",
-	"private": true,
+	"version": "0.1.0",
+	"description": "Web equivalent of FFMetrics: Visual Quality Metrics visualization (VMAF, SSIM, PSNR comparison)",
 	"type": "module",
 	"imports": {
 		"#lib": "./src/lib/index.js",
 		"#lib/*": "./src/lib/*"
 	},
+	"author": "Jean-Baptiste FRON",
+  "license": "CC-BY-SA-4.0",
 	"scripts": {
 		"dev": "vite dev",
 		"build": "vite build",
