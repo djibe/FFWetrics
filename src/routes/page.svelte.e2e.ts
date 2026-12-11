@@ -201,6 +201,17 @@ test('analyses a sample encode end to end', async ({ page }) => {
 	await stage.dblclick({ position: { x: stageBox.width / 2, y: stageBox.height / 2 } });
 	await expect.poll(async () => Number(await stage.getAttribute('data-zoom'))).toBeCloseTo(1, 5);
 
+	// A zoom icon opens the same viewer as a full-width modal overlay.
+	const preview = page.locator('.preview');
+	const expand = page.getByRole('button', { name: /full-width comparison/i });
+	await expand.click();
+	await expect(preview).toHaveAttribute('data-expanded', 'true');
+	await expect(preview).toHaveAttribute('role', 'dialog');
+	await expect(stage).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(preview).toHaveAttribute('data-expanded', 'false');
+	await expect(expand).toBeFocused();
+
 	// Exports download locally as CSV and JSON.
 	const csv = page.waitForEvent('download');
 	await page.getByRole('button', { name: /per-frame csv/i }).click();

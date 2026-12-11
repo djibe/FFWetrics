@@ -1,5 +1,15 @@
 <script lang="ts">
-	import { ChevronLeft, ChevronRight, Pause, Play, ZoomIn, ZoomOut } from '@lucide/svelte';
+	import {
+		ChevronLeft,
+		ChevronRight,
+		Maximize2,
+		Minimize2,
+		Pause,
+		Play,
+		ZoomIn,
+		ZoomOut
+	} from '@lucide/svelte';
+	import { tick } from 'svelte';
 	import { formatMetricValue } from '#lib/format';
 	import type { FrameMetric, MetricKey } from '#lib/types';
 	import { METRICS } from '#lib/metrics';
@@ -48,6 +58,8 @@
 		onseek
 	}: Props = $props();
 
+	let previewRoot: HTMLDivElement | null = $state(null);
+	let expandButton: HTMLButtonElement | null = $state(null);
 	let stage: HTMLDivElement | null = $state(null);
 	let sourcePane: HTMLElement | null = $state(null);
 	let encodedPane: HTMLElement | null = $state(null);
@@ -55,6 +67,7 @@
 	let encodedVideo: HTMLVideoElement | null = $state(null);
 	let playing = $state(false);
 	let duration = $state(0);
+	let expanded = $state(false);
 
 	let paneWidth = $state(0);
 	let paneHeight = $state(0);
@@ -92,6 +105,58 @@
 	function resetZoom() {
 		zoom = MIN_ZOOM;
 		focus = { x: 0.5, y: 0.5 };
+	}
+
+	function focusableElements(): HTMLElement[] {
+		if (!previewRoot) return [];
+		const selector =
+			'button:not(:disabled), input:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
+		return [...previewRoot.querySelectorAll<HTMLElement>(selector)].filter(
+			(element) => element.getClientRects().length > 0
+		);
+	}
+
+	function openExpanded() {
+		expanded = true;
+	}
+
+	async function closeExpanded() {
+		if (!expanded) return;
+		expanded = false;
+		await tick();
+		expandButton?.focus();
+	}
+
+	function toggleExpanded() {
+		if (expanded) void closeExpanded();
+		else openExpanded();
+	}
+
+	function handleBackdropClick(event: MouseEvent) {
+		if (event.target === event.currentTarget) void closeExpanded();
+	}
+
+	function handleExpandedKey(event: KeyboardEvent) {
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			void closeExpanded();
+			return;
+		}
+		if (event.key !== 'Tab') return;
+
+		const items = focusableElements();
+		if (items.length === 0) return;
+		const first = items[0];
+		const last = items[items.length - 1];
+		const active = document.activeElement as HTMLElement | null;
+
+		if (event.shiftKey && (active === first || !previewRoot?.contains(active))) {
+			event.preventDefault();
+			last.focus();
+		} else if (!event.shiftKey && active === last) {
+			event.preventDefault();
+			first.focus();
+		}
 	}
 
 	function zoomTo(next: number, view: PaneView | null) {
@@ -332,9 +397,31 @@
 		element.addEventListener('wheel', handleWheel, { passive: false });
 		return () => element.removeEventListener('wheel', handleWheel);
 	});
+
+	$effect(() => {
+		if (!expanded) return;
+		const previousOverflow = document.body.style.overflow;
+		document.body.style.overflow = 'hidden';
+		window.addEventListener('keydown', handleExpandedKey);
+		stage?.focus();
+		return () => {
+			document.body.style.overflow = previousOverflow;
+			window.removeEventListener('keydown', handleExpandedKey);
+		};
+	});
 </script>
 
-<div class="preview">
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div
+	class="preview"
+	class:expanded
+	bind:this={previewRoot}
+	role={expanded ? 'dialog' : undefined}
+	aria-modal={expanded ? 'true' : undefined}
+	aria-label={expanded ? 'Full-width frame comparison' : undefined}
+	data-expanded={expanded}
+	onclick={handleBackdropClick}
+>
 	<div class="toolbar">
 		<div class="transport">
 			<button type="button" onclick={() => stepFrames(-1)} title="Previous frame" aria-label="Previous frame">
@@ -350,15 +437,28 @@
 			<span class="frame-no mono">frame {frame ? frame.i : 0}</span>
 		</div>
 
-		<div class="scores">
-			{#each activeDefinitions as metric (metric.key)}
-				<span class="score" style={`--score-color: ${metric.color}`}>
-					<span class="score-label">{metric.shortLabel}</span>
-					<span class="score-value mono">
-						{formatMetricValue(frame ? frame[metric.key] : null, metric.digits)}
+		<div class="toolbar-right">
+			<div class="scores">
+				{#each activeDefinitions as metric (metric.key)}
+					<span class="score" style={`--score-color: ${metric.color}`}>
+						<span class="score-label">{metric.shortLabel}</span>
+						<span class="score-value mono">
+							{formatMetricValue(frame ? frame[metric.key] : null, metric.digits)}
+						</span>
 					</span>
-				</span>
-			{/each}
+				{/each}
+			</div>
+			<button
+				bind:this={expandButton}
+				type="button"
+				class="expand"
+				onclick={toggleExpanded}
+				title={expanded ? 'Close full-width comparison' : 'Open full-width comparison'}
+				aria-label={expanded ? 'Close full-width comparison' : 'Open full-width comparison'}
+				aria-pressed={expanded}
+			>
+				{#if expanded}<Minimize2 size={15} />{:else}<Maximize2 size={15} />{/if}
+			</button>
 		</div>
 	</div>
 
@@ -475,12 +575,39 @@
 		gap: 10px;
 	}
 
+	.preview.expanded {
+		position: fixed;
+		inset: 0;
+		z-index: 80;
+		box-sizing: border-box;
+		padding: clamp(12px, 2.5vw, 24px);
+		overflow: auto;
+		background: color-mix(in srgb, var(--bg) 88%, transparent);
+		backdrop-filter: blur(10px);
+		-webkit-backdrop-filter: blur(10px);
+	}
+
+	.preview.expanded .stage {
+		gap: 12px;
+	}
+
+	.preview.expanded .pane video {
+		max-height: calc(100vh - 210px);
+	}
+
 	.toolbar {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
 		gap: 10px;
 		flex-wrap: wrap;
+	}
+
+	.toolbar-right {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
 	}
 
 	.transport {
@@ -490,6 +617,7 @@
 	}
 
 	.transport button,
+	.toolbar-right .expand,
 	.zoom-controls button {
 		display: inline-flex;
 		align-items: center;
@@ -509,6 +637,7 @@
 	}
 
 	.transport button:hover:not(:disabled),
+	.toolbar-right .expand:hover:not(:disabled),
 	.zoom-controls button:hover:not(:disabled) {
 		color: var(--text);
 		border-color: var(--border-strong);
@@ -516,6 +645,7 @@
 	}
 
 	.transport button:disabled,
+	.toolbar-right .expand:disabled,
 	.zoom-controls button:disabled {
 		opacity: 0.45;
 		cursor: default;
