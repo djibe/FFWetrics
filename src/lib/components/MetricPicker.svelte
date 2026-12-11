@@ -10,12 +10,6 @@
 	}
 
 	let { metrics, disabled = false, ontoggle }: Props = $props();
-
-	const colorFor: Record<MetricKey, string> = {
-		vmaf: '#22d3ee',
-		psnr: '#a78bfa',
-		ssim: '#34d399'
-	};
 </script>
 
 <div class="picker">
@@ -25,7 +19,7 @@
 			class="option"
 			class:active={metrics[metric.key]}
 			{disabled}
-			style={`--metric-color: ${colorFor[metric.key]}`}
+			style={`--metric-color: ${metric.color}`}
 			onclick={() => ontoggle(metric.key)}
 			aria-pressed={metrics[metric.key]}
 		>
@@ -87,7 +81,7 @@
 		border-radius: 5px;
 		border: 1px solid var(--border-strong);
 		background: var(--panel);
-		color: #06070b;
+		color: var(--on-accent);
 	}
 
 	.option.active .tick {

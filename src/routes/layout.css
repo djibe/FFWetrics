@@ -5,7 +5,15 @@
 	--font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
 }
 
+/* Theme tokens. `<html data-theme>` is set before first paint by the inline
+   script in app.html; the dark palette is also the no-script fallback. */
 :root {
+	--radius: 14px;
+	--radius-sm: 9px;
+}
+
+:root,
+:root[data-theme='dark'] {
 	color-scheme: dark;
 
 	--bg: #06070b;
@@ -24,7 +32,9 @@
 	--text-dim: #5f687d;
 
 	--accent: #22d3ee;
+	--accent-bright: #67e8f9;
 	--accent-soft: rgba(34, 211, 238, 0.14);
+	--accent-glow: rgba(34, 211, 238, 0.55);
 	--violet: #a78bfa;
 	--violet-soft: rgba(167, 139, 250, 0.14);
 	--green: #34d399;
@@ -34,9 +44,111 @@
 	--rose: #fb7185;
 	--rose-soft: rgba(251, 113, 133, 0.14);
 
-	--radius: 14px;
-	--radius-sm: 9px;
+	--on-accent: #04060a;
+	--on-amber: #1a1204;
+
+	--surface-hover: rgba(255, 255, 255, 0.02);
+	--row-focus: rgba(34, 211, 238, 0.05);
+	--input-bg: rgba(255, 255, 255, 0.012);
+	--dropzone-hover-bg: rgba(34, 211, 238, 0.05);
+
+	--scrollbar-thumb: #232838;
+	--scrollbar-thumb-hover: #313a52;
+	--selection-bg: rgba(34, 211, 238, 0.28);
+	--selection-text: #ffffff;
+
+	--chart-axis-label: #6b7488;
+	--chart-grid: rgba(148, 163, 184, 0.08);
+	--chart-tick: rgba(148, 163, 184, 0.12);
+	--chart-select: rgba(34, 211, 238, 0.12);
+	--chart-cursor: rgba(34, 211, 238, 0.6);
+
+	--metric-vmaf: #22d3ee;
+	--metric-psnr: #a78bfa;
+	--metric-ssim: #34d399;
+
+	--run-1: #22d3ee;
+	--run-2: #a78bfa;
+	--run-3: #34d399;
+	--run-4: #fbbf24;
+	--run-5: #fb7185;
+	--run-6: #60a5fa;
+	--run-7: #f472b6;
+	--run-8: #a3e635;
+	--run-9: #f97316;
+	--run-10: #2dd4bf;
+
 	--shadow-panel: 0 20px 45px -30px rgba(0, 0, 0, 0.9);
+	--primary-glow: 0 14px 30px -16px rgba(34, 211, 238, 0.8);
+}
+
+:root[data-theme='light'] {
+	color-scheme: light;
+
+	--bg: #f6f7fb;
+	--bg-glow-1: rgba(8, 145, 178, 0.07);
+	--bg-glow-2: rgba(124, 58, 237, 0.06);
+
+	--panel: #ffffff;
+	--panel-2: #fafbfe;
+	--panel-3: #eef2f8;
+
+	--border: #e3e8f1;
+	--border-strong: #c7d1e0;
+
+	--text: #121722;
+	--text-muted: #556075;
+	--text-dim: #78829a;
+
+	--accent: #0891b2;
+	--accent-bright: #22b8cf;
+	--accent-soft: rgba(8, 145, 178, 0.1);
+	--accent-glow: rgba(8, 145, 178, 0.35);
+	--violet: #7c3aed;
+	--violet-soft: rgba(124, 58, 237, 0.1);
+	--green: #059669;
+	--green-soft: rgba(5, 150, 105, 0.1);
+	--amber: #b45309;
+	--amber-soft: rgba(180, 83, 9, 0.1);
+	--rose: #e11d48;
+	--rose-soft: rgba(225, 29, 72, 0.09);
+
+	--on-accent: #ffffff;
+	--on-amber: #ffffff;
+
+	--surface-hover: rgba(15, 23, 42, 0.035);
+	--row-focus: rgba(8, 145, 178, 0.07);
+	--input-bg: rgba(15, 23, 42, 0.02);
+	--dropzone-hover-bg: rgba(8, 145, 178, 0.06);
+
+	--scrollbar-thumb: #c7d0e0;
+	--scrollbar-thumb-hover: #a9b6ca;
+	--selection-bg: rgba(8, 145, 178, 0.2);
+	--selection-text: #0b1220;
+
+	--chart-axis-label: #64748b;
+	--chart-grid: rgba(71, 85, 105, 0.12);
+	--chart-tick: rgba(71, 85, 105, 0.2);
+	--chart-select: rgba(8, 145, 178, 0.12);
+	--chart-cursor: rgba(8, 145, 178, 0.65);
+
+	--metric-vmaf: #0891b2;
+	--metric-psnr: #7c3aed;
+	--metric-ssim: #059669;
+
+	--run-1: #0891b2;
+	--run-2: #7c3aed;
+	--run-3: #059669;
+	--run-4: #b45309;
+	--run-5: #e11d48;
+	--run-6: #2563eb;
+	--run-7: #db2777;
+	--run-8: #4d7c0f;
+	--run-9: #ea580c;
+	--run-10: #0f766e;
+
+	--shadow-panel: 0 1px 2px rgba(15, 23, 42, 0.04), 0 20px 40px -34px rgba(15, 23, 42, 0.4);
+	--primary-glow: 0 14px 30px -18px rgba(8, 145, 178, 0.45);
 }
 
 * {
@@ -62,8 +174,8 @@ body {
 }
 
 ::selection {
-	background: rgba(34, 211, 238, 0.28);
-	color: #fff;
+	background: var(--selection-bg);
+	color: var(--selection-text);
 }
 
 ::-webkit-scrollbar {
@@ -74,12 +186,12 @@ body {
 	background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-	background: #232838;
+	background: var(--scrollbar-thumb);
 	border: 2px solid var(--bg);
 	border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-	background: #313a52;
+	background: var(--scrollbar-thumb-hover);
 }
 
 button,

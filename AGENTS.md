@@ -108,6 +108,11 @@ Import shared code through the `#lib/*` alias (e.g. `import { formatBytes } from
   `*.e2e.ts` (Playwright). Export/stat logic belongs in pure functions in `metrics.ts`/
   `format.ts` so it stays testable.
 - User-visible strings and formatting go through `format.ts` helpers where they exist.
+- Theme: `system | light | dark` lives in `src/lib/theme.ts` (pure helpers) and
+  `src/lib/theme.svelte.ts` (store); the pre-paint script in `src/app.html` applies it before
+  first render. Colors must come from the tokens in `src/routes/layout.css` — do not add
+  hardcoded hex/rgba values in components. Canvas-based colors (uPlot) are stored as
+  `var(--token)` and resolved with `cssColor()` at draw time.
 - Never hand-edit generated core artifacts in `static/cores/`; change `core/` and run
   `pnpm core:build`.
 

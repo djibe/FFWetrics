@@ -2,6 +2,8 @@
 	import uPlot from 'uplot';
 	import 'uplot/dist/uPlot.min.css';
 	import { METRICS } from '#lib/metrics';
+	import { cssColor } from '#lib/theme';
+	import { theme } from '#lib/theme.svelte';
 	import type { ChartSeries, MetricKey } from '#lib/types';
 
 	interface Props {
@@ -46,6 +48,8 @@
 		const input = series;
 		const key = metric;
 		const boxHeight = height;
+		// Repaint when the resolved theme (and therefore the chart palette) changes.
+		void theme.resolved;
 
 		if (!host) return;
 		if (input.length === 0) {
@@ -56,7 +60,10 @@
 
 		const data = buildData(input, key);
 		const def = METRICS.find((item) => item.key === key) ?? METRICS[0];
-		const colors = input.map((entry) => entry.color);
+		const colors = input.map((entry) => cssColor(entry.color, '#22d3ee'));
+		const axisStroke = cssColor('var(--chart-axis-label)', '#6b7488');
+		const gridStroke = cssColor('var(--chart-grid)', 'rgba(148, 163, 184, 0.08)');
+		const tickStroke = cssColor('var(--chart-tick)', 'rgba(148, 163, 184, 0.12)');
 
 		const width = Math.max(320, host.clientWidth);
 
@@ -87,17 +94,17 @@
 				},
 				axes: [
 					{
-						stroke: '#6b7488',
-						grid: { stroke: 'rgba(148, 163, 184, 0.08)', width: 1 },
-						ticks: { stroke: 'rgba(148, 163, 184, 0.12)', width: 1 },
+						stroke: axisStroke,
+						grid: { stroke: gridStroke, width: 1 },
+						ticks: { stroke: tickStroke, width: 1 },
 						font: '11px Inter Variable, system-ui, sans-serif',
 						size: 26,
 						values: (_u, ticks) => ticks.map((tick) => `${Math.round(tick)}`)
 					},
 					{
-						stroke: '#6b7488',
-						grid: { stroke: 'rgba(148, 163, 184, 0.08)', width: 1 },
-						ticks: { stroke: 'rgba(148, 163, 184, 0.12)', width: 1 },
+						stroke: axisStroke,
+						grid: { stroke: gridStroke, width: 1 },
+						ticks: { stroke: tickStroke, width: 1 },
 						font: '11px Inter Variable, system-ui, sans-serif',
 						size: 46
 					}
@@ -162,11 +169,11 @@
 	}
 
 	.chart-wrap :global(.u-select) {
-		background: rgba(34, 211, 238, 0.12) !important;
+		background: var(--chart-select) !important;
 	}
 
 	.chart-wrap :global(.u-cursor-x),
 	.chart-wrap :global(.u-cursor-y) {
-		border-color: rgba(34, 211, 238, 0.6) !important;
+		border-color: var(--chart-cursor) !important;
 	}
 </style>

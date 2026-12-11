@@ -3,8 +3,26 @@
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
-		<meta name="color-scheme" content="dark" />
+		<meta name="color-scheme" content="dark light" />
 		<meta name="theme-color" content="#06070b" />
+
+		<script>
+			// Apply the stored theme before first paint. Keep in sync with
+			// src/lib/theme.ts (THEME_STORAGE_KEY / parseThemeMode).
+			try {
+				var stored = localStorage.getItem('ffwetrics-theme');
+				var mode = stored === 'light' || stored === 'dark' ? stored : 'system';
+				var dark =
+					mode === 'dark' ||
+					(mode === 'system' &&
+						window.matchMedia('(prefers-color-scheme: dark)').matches);
+				var root = document.documentElement;
+				root.dataset.theme = dark ? 'dark' : 'light';
+				root.style.colorScheme = dark ? 'dark' : 'light';
+			} catch (error) {
+				// Storage or matchMedia unavailable: the stylesheet falls back to dark.
+			}
+		</script>
 
 		<title>FFWetrics — In-Browser VMAF, PSNR &amp; SSIM Video Comparison</title>
 		<meta

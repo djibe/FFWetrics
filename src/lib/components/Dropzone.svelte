@@ -82,7 +82,7 @@
 		padding: 16px;
 		border: 1px dashed var(--border-strong);
 		border-radius: var(--radius-sm);
-		background: rgba(255, 255, 255, 0.012);
+		background: var(--input-bg);
 		color: var(--text-muted);
 		transition:
 			border-color 140ms ease,
@@ -96,8 +96,8 @@
 	}
 
 	.dropzone:hover:not(.disabled) {
-		border-color: rgba(34, 211, 238, 0.45);
-		background: rgba(34, 211, 238, 0.05);
+		border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+		background: var(--dropzone-hover-bg);
 		color: var(--text);
 	}
 

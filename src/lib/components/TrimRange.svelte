@@ -160,7 +160,7 @@
 
 	.reset:hover:not(:disabled) {
 		color: var(--accent);
-		border-color: rgba(34, 211, 238, 0.4);
+		border-color: color-mix(in srgb, var(--accent) 40%, transparent);
 	}
 
 	.timeline {
@@ -184,7 +184,11 @@
 		position: absolute;
 		top: 7px;
 		height: 4px;
-		background: linear-gradient(90deg, rgba(34, 211, 238, 0.85), rgba(167, 139, 250, 0.85));
+		background: linear-gradient(
+			90deg,
+			color-mix(in srgb, var(--accent) 85%, transparent),
+			color-mix(in srgb, var(--violet) 85%, transparent)
+		);
 	}
 
 	.handle {

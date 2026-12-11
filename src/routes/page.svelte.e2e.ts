@@ -33,6 +33,50 @@ test.describe('supported browser', () => {
 	});
 });
 
+test.describe('theme', () => {
+	test('follows the system scheme by default', async ({ page }) => {
+		await page.emulateMedia({ colorScheme: 'dark' });
+		await page.goto('/');
+
+		await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+		await expect(page.getByRole('button', { name: 'System theme' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+	});
+
+	test('manual choice overrides the system and persists across reloads', async ({ page }) => {
+		await page.emulateMedia({ colorScheme: 'light' });
+		await page.goto('/');
+		await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+
+		await page.locator('.theme-toggle').getByRole('button', { name: 'Dark theme' }).click();
+		await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+
+		await page.reload();
+		await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+		await expect(page.getByRole('button', { name: 'Dark theme' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+	});
+
+	test('returning to system tracks OS changes again', async ({ page }) => {
+		await page.emulateMedia({ colorScheme: 'dark' });
+		await page.goto('/');
+		await expect(page.locator('.theme-toggle')).toBeVisible();
+
+		await page.getByRole('button', { name: 'Light theme' }).click();
+		await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+
+		await page.getByRole('button', { name: 'System theme' }).click();
+		await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+
+		await page.emulateMedia({ colorScheme: 'light' });
+		await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+	});
+});
+
 declare global {
 	interface Window {
 		__ffwHeapBytes?: number[];

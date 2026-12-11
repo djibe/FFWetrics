@@ -22,6 +22,7 @@
 	import ResultsPanel from '#lib/components/ResultsPanel.svelte';
 	import EngineStatus from '#lib/components/EngineStatus.svelte';
 	import BrowserNotice from '#lib/components/BrowserNotice.svelte';
+	import ThemeToggle from '#lib/components/ThemeToggle.svelte';
 	import { isSupportedBrowser } from '#lib/browser';
 
 	const supportedBrowser = isSupportedBrowser();
@@ -33,7 +34,7 @@
 	const focusedFps = $derived(focused?.run.result?.ref.fps ?? 30);
 	const accent = $derived.by(() => {
 		const index = app.encoded.findIndex((item) => item.id === focused?.item.id);
-		return index >= 0 ? runColor(index) : '#22d3ee';
+		return index >= 0 ? runColor(index) : 'var(--metric-vmaf)';
 	});
 
 	let cursorTime = $state(0);
@@ -145,6 +146,7 @@
 			</div>
 		</div>
 		<div class="topbar-right">
+			<ThemeToggle />
 			<EngineStatus status={app.engineStatus} version={app.engineVersion} error={app.engineError} />
 		</div>
 	</header>
@@ -455,9 +457,9 @@
 		width: 38px;
 		height: 38px;
 		border-radius: 11px;
-		color: #06070b;
+		color: var(--on-accent);
 		background: linear-gradient(140deg, var(--accent), var(--violet));
-		box-shadow: 0 10px 30px -12px rgba(34, 211, 238, 0.55);
+		box-shadow: 0 10px 30px -12px var(--accent-glow);
 	}
 
 	.brand-copy h1 {
@@ -496,7 +498,7 @@
 
 	.ghost:hover {
 		color: var(--rose);
-		border-color: rgba(251, 113, 133, 0.35);
+		border-color: color-mix(in srgb, var(--rose) 35%, transparent);
 	}
 
 	.clear-project {
@@ -554,7 +556,7 @@
 		font-size: 0.6rem;
 		font-weight: 680;
 		color: var(--accent);
-		border: 1px solid rgba(34, 211, 238, 0.3);
+		border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
 		border-radius: 7px;
 		background: var(--accent-soft);
 	}
@@ -606,11 +608,11 @@
 		font-size: 0.84rem;
 		font-weight: 620;
 		letter-spacing: 0.01em;
-		color: #04060a;
-		background: linear-gradient(135deg, var(--accent), #67e8f9);
+		color: var(--on-accent);
+		background: linear-gradient(135deg, var(--accent), var(--accent-bright));
 		border: none;
 		border-radius: 10px;
-		box-shadow: 0 14px 30px -16px rgba(34, 211, 238, 0.8);
+		box-shadow: var(--primary-glow);
 		transition:
 			transform 120ms ease,
 			filter 120ms ease;
@@ -632,7 +634,7 @@
 	.primary.cancel {
 		color: var(--rose);
 		background: var(--rose-soft);
-		border: 1px solid rgba(251, 113, 133, 0.4);
+		border: 1px solid color-mix(in srgb, var(--rose) 40%, transparent);
 		box-shadow: none;
 	}
 
@@ -679,14 +681,14 @@
 		line-height: 1.4;
 		color: var(--rose);
 		background: var(--rose-soft);
-		border: 1px solid rgba(251, 113, 133, 0.28);
+		border: 1px solid color-mix(in srgb, var(--rose) 28%, transparent);
 		border-radius: var(--radius-sm);
 	}
 
 	.alert.warn {
 		color: var(--amber);
 		background: var(--amber-soft);
-		border-color: rgba(251, 191, 36, 0.28);
+		border-color: color-mix(in srgb, var(--amber) 28%, transparent);
 	}
 
 	.alert span {
@@ -705,7 +707,7 @@
 	}
 
 	.alert button:hover {
-		background: rgba(251, 113, 133, 0.18);
+		background: color-mix(in srgb, var(--rose) 18%, transparent);
 	}
 
 	.content {
@@ -873,7 +875,7 @@
 		border-radius: 16px;
 		color: var(--accent);
 		background: var(--accent-soft);
-		border: 1px solid rgba(34, 211, 238, 0.24);
+		border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
 	}
 
 	.hero h2 {
@@ -979,6 +981,14 @@
 	@media (max-width: 640px) {
 		.shell {
 			padding: 14px 12px 32px;
+		}
+
+		.topbar {
+			flex-wrap: wrap;
+		}
+
+		.topbar-right {
+			margin-left: auto;
 		}
 
 		.hero {

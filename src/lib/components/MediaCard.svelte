@@ -215,25 +215,25 @@
 
 	.badge[data-status='running'] {
 		color: var(--accent);
-		border-color: rgba(34, 211, 238, 0.35);
+		border-color: color-mix(in srgb, var(--accent) 35%, transparent);
 		background: var(--accent-soft);
 	}
 
 	.badge[data-status='done'] {
 		color: var(--green);
-		border-color: rgba(52, 211, 153, 0.35);
+		border-color: color-mix(in srgb, var(--green) 35%, transparent);
 		background: var(--green-soft);
 	}
 
 	.badge[data-status='error'] {
 		color: var(--rose);
-		border-color: rgba(251, 113, 133, 0.35);
+		border-color: color-mix(in srgb, var(--rose) 35%, transparent);
 		background: var(--rose-soft);
 	}
 
 	.badge[data-status='cancelled'] {
 		color: var(--amber);
-		border-color: rgba(251, 191, 36, 0.35);
+		border-color: color-mix(in srgb, var(--amber) 35%, transparent);
 		background: var(--amber-soft);
 	}
 

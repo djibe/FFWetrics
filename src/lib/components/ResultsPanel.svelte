@@ -262,16 +262,16 @@
 	}
 
 	tbody tr:hover {
-		background: rgba(255, 255, 255, 0.02);
+		background: var(--surface-hover);
 	}
 
 	tbody tr.focused {
-		background: rgba(34, 211, 238, 0.05);
+		background: var(--row-focus);
 	}
 
 	tbody td {
 		padding: 8px 10px;
-		border-bottom: 1px solid rgba(29, 33, 48, 0.6);
+		border-bottom: 1px solid var(--border);
 		text-align: right;
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
@@ -320,7 +320,7 @@
 		padding: 10px 12px;
 		border-radius: var(--radius-sm);
 		background: var(--amber-soft);
-		border: 1px solid rgba(251, 191, 36, 0.25);
+		border: 1px solid color-mix(in srgb, var(--amber) 25%, transparent);
 	}
 
 	.warn-title {

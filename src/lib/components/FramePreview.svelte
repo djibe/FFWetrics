@@ -40,7 +40,7 @@
 		sourceName,
 		encodedUrl,
 		encodedName,
-		accent = '#22d3ee',
+		accent = 'var(--metric-vmaf)',
 		frame,
 		time,
 		fps,
@@ -523,7 +523,7 @@
 
 	.transport .play {
 		color: var(--accent);
-		border-color: rgba(34, 211, 238, 0.3);
+		border-color: color-mix(in srgb, var(--accent) 30%, transparent);
 		background: var(--accent-soft);
 		padding: 0 10px;
 		font-size: 0.72rem;
@@ -642,7 +642,7 @@
 	}
 
 	.tag.encoded {
-		color: #06070b;
+		color: var(--on-accent);
 		background: var(--tag-color);
 	}
 

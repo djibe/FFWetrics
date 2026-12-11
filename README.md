@@ -27,6 +27,8 @@ uploads, no backend, no analytics.
 - **Export** — per-frame CSV and a JSON summary.
 - **Automatic normalisation** — encodes are scaled to the source resolution and converted to
   8-bit YUV 4:2:0. FPS, duration, resolution and colour-range mismatches are reported as notices.
+- **Light or dark** — follows the system theme by default, with a manual System/Light/Dark switch
+  in the header (the choice is remembered locally).
 
 ## Requirements
 

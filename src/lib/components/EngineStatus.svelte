@@ -54,19 +54,19 @@
 
 	.status[data-status='ready'] {
 		color: var(--green);
-		border-color: rgba(52, 211, 153, 0.28);
+		border-color: color-mix(in srgb, var(--green) 28%, transparent);
 		background: var(--green-soft);
 	}
 
 	.status[data-status='loading'] {
 		color: var(--accent);
-		border-color: rgba(34, 211, 238, 0.28);
+		border-color: color-mix(in srgb, var(--accent) 28%, transparent);
 		background: var(--accent-soft);
 	}
 
 	.status[data-status='error'] {
 		color: var(--rose);
-		border-color: rgba(251, 113, 133, 0.28);
+		border-color: color-mix(in srgb, var(--rose) 28%, transparent);
 		background: var(--rose-soft);
 	}
 

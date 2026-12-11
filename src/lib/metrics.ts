@@ -27,7 +27,7 @@ export const METRICS: MetricDefinition[] = [
 		label: 'VMAF',
 		shortLabel: 'VMAF',
 		unit: '',
-		color: '#22d3ee',
+		color: 'var(--metric-vmaf)',
 		digits: 2,
 		min: 0,
 		max: 100,
@@ -38,7 +38,7 @@ export const METRICS: MetricDefinition[] = [
 		label: 'PSNR',
 		shortLabel: 'PSNR',
 		unit: 'dB',
-		color: '#a78bfa',
+		color: 'var(--metric-psnr)',
 		digits: 2,
 		min: 0,
 		max: 60,
@@ -49,7 +49,7 @@ export const METRICS: MetricDefinition[] = [
 		label: 'SSIM',
 		shortLabel: 'SSIM',
 		unit: '',
-		color: '#34d399',
+		color: 'var(--metric-ssim)',
 		digits: 4,
 		min: 0,
 		max: 1,
@@ -58,16 +58,16 @@ export const METRICS: MetricDefinition[] = [
 ];
 
 export const RUN_COLORS = [
-	'#22d3ee',
-	'#a78bfa',
-	'#34d399',
-	'#fbbf24',
-	'#fb7185',
-	'#60a5fa',
-	'#f472b6',
-	'#a3e635',
-	'#f97316',
-	'#2dd4bf'
+	'var(--run-1)',
+	'var(--run-2)',
+	'var(--run-3)',
+	'var(--run-4)',
+	'var(--run-5)',
+	'var(--run-6)',
+	'var(--run-7)',
+	'var(--run-8)',
+	'var(--run-9)',
+	'var(--run-10)'
 ];
 
 export function metricDefinition(key: MetricKey): MetricDefinition {

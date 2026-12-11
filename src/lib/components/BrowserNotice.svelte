@@ -49,7 +49,7 @@
 		padding: 13px 14px;
 		color: var(--text);
 		background: linear-gradient(180deg, var(--amber-soft), var(--panel));
-		border: 1px solid rgba(251, 191, 36, 0.32);
+		border: 1px solid color-mix(in srgb, var(--amber) 32%, transparent);
 		border-radius: var(--radius);
 		box-shadow: var(--shadow-panel);
 	}
@@ -63,7 +63,7 @@
 		margin-top: 1px;
 		color: var(--amber);
 		background: var(--amber-soft);
-		border: 1px solid rgba(251, 191, 36, 0.32);
+		border: 1px solid color-mix(in srgb, var(--amber) 32%, transparent);
 		border-radius: 8px;
 	}
 
@@ -103,7 +103,7 @@
 		padding: 5px 10px;
 		font-size: 0.7rem;
 		font-weight: 580;
-		color: #06070b;
+		color: var(--on-amber);
 		background: var(--amber);
 		border: 1px solid var(--amber);
 		border-radius: 999px;
@@ -121,7 +121,7 @@
 	.action.ghost {
 		color: var(--amber);
 		background: transparent;
-		border-color: rgba(251, 191, 36, 0.42);
+		border-color: color-mix(in srgb, var(--amber) 42%, transparent);
 	}
 
 	.action.ghost:hover {
@@ -145,6 +145,6 @@
 
 	.dismiss:hover {
 		color: var(--text);
-		background: rgba(251, 191, 36, 0.16);
+		background: color-mix(in srgb, var(--amber) 16%, transparent);
 	}
 </style>
