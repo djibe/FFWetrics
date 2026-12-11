@@ -13,6 +13,7 @@
 
 #include <emscripten/bind.h>
 #include <emscripten/em_js.h>
+#include <emscripten/heap.h>
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -26,6 +27,7 @@ extern "C" {
 }
 
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -355,7 +357,16 @@ public:
                 ret = avcodec_send_packet(dec_, pkt_);
                 av_packet_unref(pkt_);
                 if (ret < 0 && ret != AVERROR(EAGAIN)) {
-                    error = "Could not send packet: " + av_error_string(ret);
+                    if (ret == AVERROR(ENOSYS)) {
+                        // FFmpeg 9.x ships hardware-only decoders for some
+                        // codecs (AV1); without a software decoder the
+                        // hwaccel-less get_format path returns ENOSYS.
+                        error = "No software decoder for " +
+                                std::string(avcodec_get_name(dec_->codec_id)) +
+                                " in this WebAssembly core build";
+                    } else {
+                        error = "Could not send packet: " + av_error_string(ret);
+                    }
                     eof_ = true;
                     return nullptr;
                 }
@@ -421,6 +432,36 @@ static SwsContext *make_sws(int src_w, int src_h, int src_format, int dst_w, int
                           nullptr, nullptr);
 }
 
+// The core's heap can grow to 2 GB (see core/Dockerfile). libvmaf allocates
+// its feature buffers per thread at the source resolution, so peak memory
+// scales with pixel count x thread count. Small inputs keep all threads; 4K
+// runs stay single/dual threaded. Above ~30 MP (8K) no thread count keeps the
+// run inside the heap, so those inputs are rejected instead of aborting.
+static constexpr double kMaxMegapixels = 30.0;
+
+static double megapixels(const VideoInfo &info) {
+    return static_cast<double>(info.width) * static_cast<double>(info.height) / 1.0e6;
+}
+
+static int thread_budget(const VideoInfo &ref, const VideoInfo &dist) {
+    const double mp = std::max(megapixels(ref), megapixels(dist));
+    const bool high_bit_depth = ref.bit_depth > 8 || dist.bit_depth > 8;
+    if (mp > 12.0) {
+        return 1;
+    }
+    if (mp > 6.0) {
+        // 4K: dav1d's 16-bit pipeline doubles the decoder's frame memory.
+        return high_bit_depth ? 1 : 2;
+    }
+    if (mp > 3.0) {
+        return 4;
+    }
+    if (mp > 1.0) {
+        return 6;
+    }
+    return 8;
+}
+
 static std::string fw_analyze_inner(std::string ref_path, std::string dist_path, double start,
                                     double end, bool do_vmaf, bool do_psnr, bool do_ssim,
                                     std::string model_name, int frame_step, int n_threads) {
@@ -453,6 +494,18 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
     if (!probe_file(dist_path, dist_info, error)) {
         return error_json("Encoded: " + error);
     }
+
+    const double ref_mp = megapixels(ref_info);
+    const double dist_mp = megapixels(dist_info);
+    if (ref_mp > kMaxMegapixels || dist_mp > kMaxMegapixels) {
+        const VideoInfo &larger = ref_mp > dist_mp ? ref_info : dist_info;
+        std::ostringstream message;
+        message << "Input resolution " << larger.width << "x" << larger.height
+                << " exceeds the 2 GB WebAssembly heap (about 4K); use a smaller reference or "
+                   "encode.";
+        return error_json(message.str());
+    }
+    n_threads = std::min(n_threads, thread_budget(ref_info, dist_info));
 
     if (model_name.empty()) {
         model_name = (ref_info.width >= 3000 || ref_info.height >= 2000)
@@ -556,6 +609,33 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
                                      ? std::max(1, static_cast<int>(range_duration * fps))
                                      : 0;
 
+    // libvmaf's thread pool has an unbounded job queue: vmaf_read_pictures()
+    // only enqueues and returns. Decoding is much faster than the feature
+    // extractors, so feeding it as fast as frames arrive parks every decoded
+    // frame in that queue (two full-size YUV pictures per frame, ~6 MB at
+    // 1080p). That is what exhausted the heap and made vmaf_picture_alloc()
+    // fail with "Could not allocate encoded VMAF picture".
+    //
+    // Its picture pool gives the missing backpressure: fetch returns a
+    // preallocated picture and blocks while the pool is empty, so at most
+    // ~n_threads frame pairs are ever in flight. Two extra pictures cover the
+    // n-1/n-2 references libvmaf keeps for temporal extractors, plus slack.
+    const unsigned pool_pictures = static_cast<unsigned>(n_threads) * 2 + 4;
+    VmafPictureConfiguration pic_config = {};
+    pic_config.pic_params.w = static_cast<unsigned>(ref_width);
+    pic_config.pic_params.h = static_cast<unsigned>(ref_height);
+    pic_config.pic_params.bpc = 8;
+    pic_config.pic_params.pix_fmt = VMAF_PIX_FMT_YUV420P;
+    pic_config.pic_cnt = pool_pictures;
+    ret = vmaf_preallocate_pictures(vmaf, pic_config);
+    if (ret < 0) {
+        if (model) vmaf_model_destroy(model);
+        vmaf_close(vmaf);
+        return error_json(
+            "Could not reserve memory for VMAF pictures; try a shorter range or a smaller "
+            "resolution.");
+    }
+
     SwsContext *ref_sws = nullptr;
     SwsContext *dist_sws = nullptr;
     int ref_sws_format = -1;
@@ -625,19 +705,20 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
 
         VmafPicture ref_pic;
         VmafPicture dist_pic;
-        if (vmaf_picture_alloc(&ref_pic, VMAF_PIX_FMT_YUV420P, 8, ref_width, ref_height) < 0) {
+        if (vmaf_fetch_preallocated_picture(vmaf, &ref_pic) < 0) {
             av_frame_free(&ref_frame);
             av_frame_free(&dist_frame);
             decode_error = true;
-            error = "Could not allocate reference VMAF picture";
+            error = "Could not reserve a reference VMAF picture";
             break;
         }
-        if (vmaf_picture_alloc(&dist_pic, VMAF_PIX_FMT_YUV420P, 8, ref_width, ref_height) < 0) {
+        // Blocks while libvmaf still holds the pictures of earlier frames.
+        if (vmaf_fetch_preallocated_picture(vmaf, &dist_pic) < 0) {
             vmaf_picture_unref(&ref_pic);
             av_frame_free(&ref_frame);
             av_frame_free(&dist_frame);
             decode_error = true;
-            error = "Could not allocate encoded VMAF picture";
+            error = "Could not reserve an encoded VMAF picture";
             break;
         }
 
@@ -668,6 +749,12 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
         av_frame_free(&dist_frame);
 
         if (ret < 0) {
+            // On success libvmaf owns both pictures and has zeroed the
+            // structs; a non-NULL ref means it rejected them and we still have
+            // to return them to the pool (otherwise vmaf_close() waits for
+            // them forever).
+            if (ref_pic.ref) vmaf_picture_unref(&ref_pic);
+            if (dist_pic.ref) vmaf_picture_unref(&dist_pic);
             decode_error = true;
             error = "libvmaf could not read frames";
             break;
@@ -793,6 +880,7 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
     result << "\"end\":" << json_number(end > 0.0 ? end : ref_info.duration, 4) << ",";
     result << "\"frameStep\":" << frame_step << ",";
     result << "\"threads\":" << n_threads << ",";
+    result << "\"heapBytes\":" << emscripten_get_heap_size() << ",";
     result << "\"decodedFrames\":" << index << ",";
     result << "\"frames\":" << frames.str() << ",";
     result << "\"warnings\":" << warnings_json.str();

@@ -14,7 +14,8 @@ no upload and no analytics.
 - Rendering: static SPA (`adapter-static`, `prerender = true`, `ssr = false`).
 - Package manager: `pnpm` (do not use npm/yarn to install).
 - Metrics core: a committed Emscripten/WebAssembly build of FFmpeg 9.0.2 +
-  libvmaf 3.2.0 with pthreads.
+  libvmaf 3.2.0 + dav1d 1.5.5 with pthreads. dav1d is the software AV1 decoder; FFmpeg 9's
+  native `av1` decoder only wraps hardware acceleration and must not be enabled.
 
 Read `README.md` for the user-facing description and `core/Dockerfile` for exact core
 build flags.
@@ -63,9 +64,9 @@ src/
       metrics.worker.ts   dedicated worker: loads WASM core, mounts files, calls fw_*
     components/           Svelte 5 components (Dropzone, chart, results, trim, etc.)
 core/
-  Dockerfile              Emscripten build of FFmpeg + libvmaf + bridge
+  Dockerfile              Emscripten build of FFmpeg + dav1d + libvmaf + bridge
   src/fw_core.cpp         C++ bridge: fw_probe, fw_analyze, fw_set_cancel_ptr
-  emscripten-cross.ini    meson cross file for libvmaf
+  emscripten-cross.ini    meson cross file for libvmaf and dav1d
 static/cores/ffmpeg-9.0.2-libvmaf-3.2.0/
                           committed ffwetrics-core.mjs + .wasm (do not hand-edit)
 scripts/smoke.mjs         full browser smoke run against a preview build
@@ -116,8 +117,19 @@ Import shared code through the `#lib/*` alias (e.g. `import { formatBytes } from
   COOP/COEP for dev and preview; `netlify.toml` sets them in production. If the engine fails
   to start locally, check those headers first.
 - Chromium is the supported browser for the current MVP.
-- The core is memory-hungry (`INITIAL_MEMORY` 512 MB, max 1 GB). Avoid parallel analyses and
-  avoid unnecessary retained frame data.
+- The core is memory-hungry: `INITIAL_MEMORY` 512 MB, growable to 2 GB. libvmaf allocates
+  feature buffers per thread at the source resolution, so `fw_core.cpp` caps the VMAF thread
+  count by resolution (8 ≤720p, 6 at 1080p, 4 at 1440p, 2 at 4K, 1 for 4K 10-bit) and refuses
+  inputs above ~30 MP. Keep that budget in mind when changing `ALLOW_MEMORY_GROWTH`,
+  `MAXIMUM_MEMORY` or the thread policy; an OOM abort kills the worker and the engine has to
+  recreate it.
+- `fw_analyze` feeds libvmaf through its preallocated picture pool (`vmaf_preallocate_pictures`
+  + `vmaf_fetch_preallocated_picture`). libvmaf's thread-pool queue is unbounded —
+  `vmaf_read_pictures()` only enqueues — so fetching a pool picture, which blocks while the
+  pool is empty, is what keeps only ~`n_threads` frame pairs in flight. Without it, every
+  decoded frame is queued as two full-size YUV pictures (~6 MB per 1080p frame) and the heap is
+  exhausted mid-clip with "Could not allocate encoded VMAF picture". Do not go back to a plain
+  `vmaf_picture_alloc` per frame unless another form of backpressure is added.
 - `core:build` requires Docker Desktop and writes directly to `static/cores/`; expect large
   binary diffs when the core changes.
 

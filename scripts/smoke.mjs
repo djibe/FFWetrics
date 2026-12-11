@@ -38,7 +38,10 @@ try {
 		null,
 		{ timeout: 60000 }
 	);
-	await page.locator('input[type=file]').first().setInputFiles(path.join(media, 'encoded.mp4'));
+	await page.locator('input[type=file]').first().setInputFiles([
+		path.join(media, 'encoded.mp4'),
+		path.join(media, 'encoded-av1.mp4')
+	]);
 
 	const runButton = page.getByRole('button', { name: /run comparison/i });
 	await runButton.waitFor({ state: 'visible' });
@@ -49,6 +52,10 @@ try {
 	await runButton.click();
 	log('waiting for chart...');
 	await page.locator('.chart-wrap').waitFor({ state: 'visible', timeout: 180000 });
+
+	// Encodes are analysed one at a time; wait for the second (AV1) to finish
+	// so the table has both rows.
+	await page.getByText('2 of 2 encoded videos scored').waitFor({ timeout: 240000 });
 
 	const legend = await page.locator('.legend').innerText();
 	log('legend: ' + legend.replace(/\n/g, ' | '));
@@ -63,7 +70,8 @@ try {
 		const cells = Array.from(document.querySelectorAll('td.metric.mean'));
 		return cells.map((cell) => Number.parseFloat(cell.textContent ?? ''));
 	});
-	if (values.length !== 3 || values.some((value) => !Number.isFinite(value))) {
+	// Two encodes (H.264 + AV1) × three metrics.
+	if (values.length !== 6 || values.some((value) => !Number.isFinite(value))) {
 		throw new Error(`unexpected metric means: ${JSON.stringify(values)}`);
 	}
 	log('means (vmaf/psnr/ssim): ' + values.join(' / '));

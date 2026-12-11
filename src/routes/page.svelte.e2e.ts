@@ -1,15 +1,39 @@
 import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import path from 'node:path';
 
 const media = path.resolve('test-media');
 
-test('analyses a sample encode end to end', async ({ page }) => {
-	test.setTimeout(300_000);
+declare global {
+	interface Window {
+		__ffwHeapBytes?: number[];
+	}
+}
+
+async function analyse(page: Page, encoded: string, source = 'source.mp4'): Promise<void> {
+	// The core reports the WASM heap size in every result. Record it so tests
+	// can assert that memory stays bounded instead of growing per frame.
+	await page.addInitScript(() => {
+		window.__ffwHeapBytes = [];
+		const OriginalWorker = window.Worker;
+		window.Worker = class extends OriginalWorker {
+			constructor(url: string | URL, options?: WorkerOptions) {
+				super(url, options);
+				this.addEventListener('message', (event: MessageEvent) => {
+					const data = event.data as { type?: string; result?: { heapBytes?: number } };
+					const heapBytes = data?.result?.heapBytes;
+					if (data?.type === 'result' && typeof heapBytes === 'number') {
+						window.__ffwHeapBytes?.push(heapBytes);
+					}
+				});
+			}
+		} as typeof Worker;
+	});
 
 	await page.goto('/');
 
 	// Adding a source also boots the WASM core.
-	await page.locator('input[type=file]').first().setInputFiles(path.join(media, 'source.mp4'));
+	await page.locator('input[type=file]').first().setInputFiles(path.join(media, source));
 
 	// The engine reports its FFmpeg / libvmaf versions once the core is up.
 	await expect(page.locator('.status')).toHaveAttribute('data-status', 'ready', {
@@ -25,21 +49,37 @@ test('analyses a sample encode end to end', async ({ page }) => {
 		.toBeGreaterThan(0);
 
 	// The only remaining file input is the encoded-video dropzone.
-	await page.locator('input[type=file]').first().setInputFiles(path.join(media, 'encoded.mp4'));
+	await page.locator('input[type=file]').first().setInputFiles(path.join(media, encoded));
 
 	const run = page.getByRole('button', { name: /run comparison/i });
 	await expect(run).toBeEnabled();
 	await run.click();
 
 	// Results: chart legend and per-frame table.
-	await expect(page.locator('.chart-wrap')).toBeVisible({ timeout: 180_000 });
-	await expect(page.locator('.legend')).toContainText('encoded.mp4');
+	await expect(page.locator('.chart-wrap')).toBeVisible({ timeout: 240_000 });
+	await expect(page.locator('.legend')).toContainText(encoded);
+}
 
-	const means = await page.evaluate(() =>
+async function metricMeans(page: Page): Promise<number[]> {
+	return page.evaluate(() =>
 		Array.from(document.querySelectorAll('td.metric.mean')).map((cell) =>
 			Number.parseFloat(cell.textContent ?? '')
 		)
 	);
+}
+
+/** WASM heap (MiB) reported by the most recent analysis. */
+async function lastHeapMb(page: Page): Promise<number> {
+	const heaps = await page.evaluate(() => window.__ffwHeapBytes ?? []);
+	return heaps.length ? Math.round(heaps[heaps.length - 1] / 1048576) : 0;
+}
+
+test('analyses a sample encode end to end', async ({ page }) => {
+	test.setTimeout(300_000);
+
+	await analyse(page, 'encoded.mp4');
+
+	const means = await metricMeans(page);
 	expect(means).toHaveLength(3);
 	for (const value of means) {
 		expect(Number.isFinite(value)).toBe(true);
@@ -62,3 +102,70 @@ test('analyses a sample encode end to end', async ({ page }) => {
 
 	await page.screenshot({ path: 'test-results/smoke.png', fullPage: true });
 });
+
+test('decodes an AV1 encode with the bundled software decoder', async ({ page }) => {
+	test.setTimeout(300_000);
+
+	// FFmpeg 9.x only ships a hardware AV1 decoder, so the core links dav1d.
+	// Without it this run fails with "Could not send packet: Function not
+	// implemented" (AVERROR(ENOSYS) from the hw-only decoder).
+	await analyse(page, 'encoded-av1.mp4');
+
+	await expect(page.locator('.alert')).toHaveCount(0);
+
+	const means = await metricMeans(page);
+	expect(means).toHaveLength(3);
+	for (const value of means) {
+		expect(Number.isFinite(value)).toBe(true);
+	}
+
+	// Native FFmpeg baseline for these clips, matching this orientation
+	// (ffmpeg's libvmaf filter takes [distorted][reference]):
+	// VMAF 93.92, PSNR 36.22, SSIM 0.9735.
+	expect(means[0]).toBeGreaterThan(40);
+	expect(means[1]).toBeGreaterThan(20);
+	expect(means[2]).toBeGreaterThan(0.5);
+});
+
+test('scores a 1080p AV1 encode without exhausting the core heap', async ({ page }) => {
+	test.setTimeout(300_000);
+
+	// libvmaf allocates feature buffers per thread at the source resolution.
+	// At 1080p the old "min(8, cores-1)" thread count exceeded the fixed
+	// 512 MB heap and aborted with "Aborted(OOM)"; the core now grows its
+	// heap and caps threads by resolution.
+	await analyse(page, 'encoded-1080-av1.mp4', 'source-1080.mp4');
+
+	await expect(page.locator('.alert')).toHaveCount(0);
+
+	const means = await metricMeans(page);
+	expect(means).toHaveLength(3);
+	for (const value of means) {
+		expect(Number.isFinite(value)).toBe(true);
+	}
+});
+
+test('keeps the 1080p heap flat over a long encode', async ({ page }) => {
+	test.setTimeout(300_000);
+
+	// libvmaf's thread pool queue is unbounded: vmaf_read_pictures() only
+	// enqueues. Without the picture-pool backpressure in fw_core.cpp every
+	// decoded frame parks two full-size YUV pictures (~6 MB at 1080p) in that
+	// queue, so a long encode grows the heap until allocation fails with
+	// "Could not allocate encoded VMAF picture". 200 frames would exceed
+	// 1 GB; with backpressure only the fixed per-thread footprint remains.
+	await analyse(page, 'encoded-1080-long.mp4', 'source-1080-long.mp4');
+
+	await expect(page.locator('.alert')).toHaveCount(0);
+
+	const means = await metricMeans(page);
+	expect(means).toHaveLength(3);
+	for (const value of means) {
+		expect(Number.isFinite(value)).toBe(true);
+	}
+
+	expect(await lastHeapMb(page)).toBeLessThan(1024);
+	// Sanity-check the capture itself: the core starts with a 512 MB heap.
+	expect(await lastHeapMb(page)).toBeGreaterThanOrEqual(512);
+});
+

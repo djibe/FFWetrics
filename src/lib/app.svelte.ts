@@ -274,6 +274,17 @@ class AppStore {
 				if (!cancelled) {
 					this.error = message;
 				}
+				// A crashed core cannot run the remaining encodes; report them
+				// instead of trying again with a broken instance.
+				if (engine.status === 'error') {
+					for (const rest of this.encoded) {
+						const queued = this.runs[rest.id];
+						if (queued && queued.status === 'idle') {
+							this.runs[rest.id] = { status: 'error', progress: 0, error: message };
+						}
+					}
+					break;
+				}
 			}
 		}
 

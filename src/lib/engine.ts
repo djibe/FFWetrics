@@ -1,3 +1,4 @@
+import { describeCoreError } from './coreErrors';
 import type { AnalysisRequest, AnalysisResult, ProbeInfo } from './types';
 
 export type EngineStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -21,6 +22,11 @@ interface EngineLoadingMessage {
 
 interface EngineErrorMessage {
 	type: 'engine-error';
+	error: string;
+}
+
+interface FatalMessage {
+	type: 'fatal';
 	error: string;
 }
 
@@ -58,6 +64,7 @@ type WorkerMessage =
 	| ReadyMessage
 	| EngineLoadingMessage
 	| EngineErrorMessage
+	| FatalMessage
 	| ProgressMessage
 	| ResultMessage
 	| RunErrorMessage
@@ -120,6 +127,10 @@ class MetricsEngine {
 					this.failPending(new Error(message.error));
 					break;
 				}
+				case 'fatal': {
+					this.handleFatal(message.error);
+					break;
+				}
 				case 'fw-progress': {
 					if (this.pending) {
 						this.pending.onProgress(message.current, message.total);
@@ -166,20 +177,41 @@ class MetricsEngine {
 		};
 
 		worker.onerror = (event) => {
-			const error = new Error(event.message || 'Metrics worker crashed');
-			this.setStatus('error', this.version, error.message);
-			this.rejectReady?.(error);
-			this.resolveReady = null;
-			this.rejectReady = null;
-			this.failPending(error);
-			for (const entry of this.probes.values()) {
-				entry.reject(error);
-			}
-			this.probes.clear();
+			const info = describeCoreError(event.message || 'The metrics worker crashed');
+			this.handleFatal(info.message);
 		};
 
 		this.worker = worker;
 		return worker;
+	}
+
+	/**
+	 * A crashed or out-of-memory WASM instance cannot be reused: drop the
+	 * worker so the next init() starts a fresh core with a fresh heap.
+	 */
+	private handleFatal(message: string): void {
+		const error = new Error(message);
+
+		if (this.worker) {
+			this.worker.onmessage = null;
+			this.worker.onerror = null;
+			this.worker.terminate();
+			this.worker = null;
+		}
+		this.readyPromise = null;
+		this.cancelView = null;
+
+		this.setStatus('error', this.version, message);
+
+		this.rejectReady?.(error);
+		this.resolveReady = null;
+		this.rejectReady = null;
+
+		this.failPending(error);
+		for (const entry of this.probes.values()) {
+			entry.reject(error);
+		}
+		this.probes.clear();
 	}
 
 	private failPending(error: Error): void {

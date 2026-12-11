@@ -11,7 +11,10 @@ uploads, no backend, no analytics.
 ## What it does
 
 - **Real metrics, not estimates** — a custom WebAssembly core built from
-  **FFmpeg 9.0.2** (`libavformat`, `libavcodec`, `libswscale`) and **libvmaf 3.2.0**.
+  **FFmpeg 9.0.2** (`libavformat`, `libavcodec`, `libswscale`), **dav1d 1.5.5** and
+  **libvmaf 3.2.0**.
+- **AV1 in software** — FFmpeg 9's native AV1 decoder is hardware-only, so the core links
+  dav1d instead; AV1 encodes are scored like any other codec.
 - **1 source + N encodes** — encodes are analysed sequentially to keep memory bounded.
 - **Trim start/end** — the intro/outro is skipped without re-encoding; frames are paired by
   presentation timestamp.
@@ -49,7 +52,7 @@ Docker Desktop must be running:
 pnpm core:build
 ```
 
-This builds FFmpeg 9.0.2 and libvmaf 3.2.0 with Emscripten and writes
+This builds FFmpeg 9.0.2, dav1d 1.5.5 and libvmaf 3.2.0 with Emscripten and writes
 `ffwetrics-core.mjs` + `ffwetrics-core.wasm` into `static/cores/ffmpeg-9.0.2-libvmaf-3.2.0/`.
 
 ### Tests
@@ -100,6 +103,13 @@ does not need Docker.
 
 - Chromium only for the MVP.
 - 8-bit YUV 4:2:0 pipeline; 10-bit/HDR input is converted and flagged, not measured natively.
+- AV1 is decoded in software by dav1d, which has no SIMD assembly in WebAssembly, so it is
+  noticeably slower than H.264/HEVC decoding at the same resolution (4K AV1 is the slowest case).
+- The WASM heap starts at 512 MB and can grow to 2 GB. VMAF threads are capped by resolution
+  (8 at ≤720p, 6 at 1080p, 4 at 1440p, 2 at 4K and 1 for 4K 10-bit), so 4K runs are supported
+  but slower; inputs above ~30 MP (8K) are refused instead of aborting. Peak memory depends on
+  resolution and thread count, not clip length: decoded frames are throttled through a bounded
+  picture pool before they reach libvmaf.
 - Frame pairing is by index/time, not by content; fps or duration mismatches produce a notice.
 - VMAF models are the ones built into libvmaf (no external model files).
 

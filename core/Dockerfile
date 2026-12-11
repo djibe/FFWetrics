@@ -1,6 +1,6 @@
 # Builds the FFWetrics metrics core:
 #   FFmpeg 9.0.2 (libavformat/libavcodec/libswscale) + libvmaf 3.2.0
-#   compiled to WebAssembly with pthreads.
+#   + dav1d 1.5.5 (software AV1), compiled to WebAssembly with pthreads.
 #
 # Usage (from repo root):
 #   docker build -f core/Dockerfile -t ffwetrics-core core
@@ -10,6 +10,7 @@ FROM emscripten/emsdk:7.0.4
 
 ARG FFMPEG_VERSION=9.0.2
 ARG VMAF_VERSION=3.2.0
+ARG DAV1D_VERSION=1.5.5
 ARG DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -57,6 +58,29 @@ RUN cd vmaf/libvmaf \
     && ninja -C build install
 
 # ---------------------------------------------------------------------------
+# dav1d
+# ---------------------------------------------------------------------------
+# FFmpeg 9.x no longer ships a software AV1 decoder: the native `av1`
+# decoder only wraps hardware acceleration, which WebAssembly cannot use.
+# dav1d provides the C software path FFmpeg's libdav1d wrapper expects.
+RUN git clone --depth 1 --branch "${DAV1D_VERSION}" https://code.videolan.org/videolan/dav1d.git dav1d
+
+RUN cd dav1d \
+    && meson setup build \
+      --cross-file /build/emscripten-cross.ini \
+      --buildtype=release \
+      --default-library=static \
+      --prefix=/opt/dav1d \
+      -Denable_asm=false \
+      -Denable_tools=false \
+      -Denable_tests=false \
+      -Denable_examples=false \
+      -Denable_docs=false \
+      -Dbitdepths=8,16 \
+    && ninja -C build -j"$(nproc)" \
+    && ninja -C build install
+
+# ---------------------------------------------------------------------------
 # FFmpeg
 # ---------------------------------------------------------------------------
 RUN curl -fsSL "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz" -o ffmpeg.tar.xz \
@@ -64,7 +88,8 @@ RUN curl -fsSL "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz" -o 
     && mv "ffmpeg-${FFMPEG_VERSION}" ffmpeg
 
 RUN cd ffmpeg \
-    && emconfigure ./configure \
+    && EM_PKG_CONFIG_PATH=/opt/dav1d/lib/pkgconfig \
+       emconfigure ./configure \
       --prefix=/opt/ffmpeg \
       --target-os=none \
       --arch=x86_32 \
@@ -90,7 +115,8 @@ RUN cd ffmpeg \
       --disable-shared \
       --enable-protocol=file \
       --enable-demuxer=mov,matroska,webm,avi,mpegts,flv,ogg \
-      --enable-decoder=h264,hevc,vp8,vp9,av1,prores,mpeg2video,mpeg4,flv \
+      --enable-libdav1d \
+      --enable-decoder=h264,hevc,vp8,vp9,libdav1d,prores,mpeg2video,mpeg4,flv \
       --enable-parser=h264,hevc,vp8,vp9,av1,mpeg4video,mpegvideo \
       --nm=emnm \
       --ar=emar \
@@ -122,6 +148,7 @@ RUN mkdir -p /out \
       /opt/ffmpeg/lib/libswscale.a \
       /opt/ffmpeg/lib/libavutil.a \
       /opt/vmaf/lib/libvmaf.a \
+      /opt/dav1d/lib/libdav1d.a \
       -lm \
       -lembind \
       -sMODULARIZE=1 \
@@ -129,9 +156,11 @@ RUN mkdir -p /out \
       -sEXPORT_NAME=createFFWetricsCore \
       -sENVIRONMENT=worker \
       -sNO_EXIT_RUNTIME=1 \
-      -sALLOW_MEMORY_GROWTH=0 \
+      -sALLOW_MEMORY_GROWTH=1 \
+      -sMEMORY_GROWTH_LINEAR_STEP=268435456 \
+      -sGROWABLE_ARRAYBUFFERS=1 \
       -sINITIAL_MEMORY=536870912 \
-      -sMAXIMUM_MEMORY=1073741824 \
+      -sMAXIMUM_MEMORY=2147483648 \
       -sPTHREAD_POOL_SIZE=8 \
       -sPTHREAD_POOL_SIZE_STRICT=0 \
       -sSTACK_SIZE=8388608 \

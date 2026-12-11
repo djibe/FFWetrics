@@ -33,6 +33,8 @@ export interface AnalysisResult {
 	end: number;
 	frameStep: number;
 	threads: number;
+	/** WASM heap size in bytes after the run (diagnostics). */
+	heapBytes?: number;
 	decodedFrames: number;
 	frames: FrameMetric[];
 	warnings: string[];

@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 
+import { describeCoreError } from '#lib/coreErrors';
 import type { AnalysisRequest, AnalysisResult, ProbeInfo } from '#lib/types';
 
 interface CoreModule {
@@ -52,10 +53,30 @@ const ctx = self as unknown as DedicatedWorkerGlobalScope;
 let coreDir = '';
 let corePromise: Promise<CoreModule> | null = null;
 let core: CoreModule | null = null;
+let coreBroken = false;
+
+/**
+ * Normalise an error from the WASM core. Fatal errors (OOM aborts, runtime
+ * traps) leave the module unusable, so the engine is told to recreate the
+ * worker; everything else is returned for the caller to report.
+ */
+function reportFatalOrText(error: unknown): string | null {
+	const info = describeCoreError(error);
+	if (!info.fatal) return info.message;
+
+	coreBroken = true;
+	core = null;
+	corePromise = null;
+	ctx.postMessage({ type: 'fatal', error: info.message });
+	return null;
+}
 
 async function loadCore(): Promise<CoreModule> {
 	if (core) return core;
 	if (corePromise) return corePromise;
+	if (coreBroken) {
+		throw new Error('The metrics core is no longer usable');
+	}
 
 	if (!coreDir) {
 		throw new Error('Core directory was not provided');
@@ -89,8 +110,13 @@ async function loadCore(): Promise<CoreModule> {
 		return instance;
 	})().catch((error) => {
 		corePromise = null;
-		const message = error instanceof Error ? error.message : String(error);
-		ctx.postMessage({ type: 'engine-error', error: message });
+		const info = describeCoreError(error);
+		if (info.fatal) coreBroken = true;
+		ctx.postMessage(
+			info.fatal
+				? { type: 'fatal', error: info.message }
+				: { type: 'engine-error', error: info.message }
+		);
 		throw error;
 	});
 
@@ -218,8 +244,10 @@ ctx.onmessage = async (event: MessageEvent<IncomingMessage>) => {
 		try {
 			await analyze(message);
 		} catch (error) {
-			const text = error instanceof Error ? error.message : String(error);
-			ctx.postMessage({ type: 'error', id: message.id, error: text });
+			const text = reportFatalOrText(error);
+			if (text !== null) {
+				ctx.postMessage({ type: 'error', id: message.id, error: text });
+			}
 		}
 		return;
 	}
@@ -228,8 +256,10 @@ ctx.onmessage = async (event: MessageEvent<IncomingMessage>) => {
 		try {
 			await probe(message);
 		} catch (error) {
-			const text = error instanceof Error ? error.message : String(error);
-			ctx.postMessage({ type: 'probe-error', id: message.id, error: text });
+			const text = reportFatalOrText(error);
+			if (text !== null) {
+				ctx.postMessage({ type: 'probe-error', id: message.id, error: text });
+			}
 		}
 	}
 };

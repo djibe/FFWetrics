@@ -273,7 +273,7 @@
 			{#if app.engineError}
 				<div class="alert">
 					<CircleAlert size={15} />
-					<span>Core failed to load: {app.engineError}</span>
+					<span>{app.engineError}</span>
 				</div>
 			{/if}
 		</aside>
