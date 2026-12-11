@@ -120,6 +120,43 @@ test('analyses a sample encode end to end', async ({ page }) => {
 	expect(means[1]).toBeGreaterThan(20);
 	expect(means[2]).toBeGreaterThan(0.5);
 
+	// Frame inspector: plain-wheel zoom is shared by both panes, drag pans, and
+	// double-click returns to fit.
+	const stage = page.locator('.preview .stage');
+	await expect(stage).toBeVisible();
+	await stage.scrollIntoViewIfNeeded();
+	const stageBox = await stage.boundingBox();
+	expect(stageBox).not.toBeNull();
+	if (!stageBox) throw new Error('Frame inspector stage is not measurable');
+
+	await page.mouse.move(stageBox.x + stageBox.width / 2, stageBox.y + stageBox.height / 2);
+	await page.mouse.wheel(0, -400);
+	await expect
+		.poll(async () => Number(await stage.getAttribute('data-zoom')))
+		.toBeGreaterThan(1);
+
+	const transforms = await page
+		.locator('.preview .pane video')
+		.evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).transform));
+	expect(transforms).toHaveLength(2);
+	for (const transform of transforms) expect(transform).not.toBe('none');
+
+	const focusBefore = Number(await stage.getAttribute('data-focus-x'));
+	await page.mouse.move(stageBox.x + stageBox.width / 2, stageBox.y + stageBox.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(
+		stageBox.x + stageBox.width / 2 + 40,
+		stageBox.y + stageBox.height / 2,
+		{ steps: 4 }
+	);
+	await page.mouse.up();
+	await expect
+		.poll(async () => Number(await stage.getAttribute('data-focus-x')))
+		.not.toBe(focusBefore);
+
+	await stage.dblclick({ position: { x: stageBox.width / 2, y: stageBox.height / 2 } });
+	await expect.poll(async () => Number(await stage.getAttribute('data-zoom'))).toBeCloseTo(1, 5);
+
 	// Exports download locally as CSV and JSON.
 	const csv = page.waitForEvent('download');
 	await page.getByRole('button', { name: /per-frame csv/i }).click();

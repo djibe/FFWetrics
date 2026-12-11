@@ -1,8 +1,20 @@
 <script lang="ts">
-	import { ChevronLeft, ChevronRight, Pause, Play } from '@lucide/svelte';
+	import { ChevronLeft, ChevronRight, Pause, Play, ZoomIn, ZoomOut } from '@lucide/svelte';
 	import { formatMetricValue } from '#lib/format';
 	import type { FrameMetric, MetricKey } from '#lib/types';
 	import { METRICS } from '#lib/metrics';
+	import {
+		MAX_ZOOM,
+		MIN_ZOOM,
+		clampFocus,
+		clampZoom,
+		panBy,
+		transformFor,
+		zoomAt,
+		type Point,
+		type Size,
+		type ZoomState
+	} from '#lib/zoom';
 
 	interface Props {
 		sourceUrl: string;
@@ -15,6 +27,12 @@
 		fps: number;
 		metrics: MetricKey[];
 		onseek: (time: number) => void;
+	}
+
+	interface PaneView {
+		video: Size;
+		pane: Size;
+		point: Point;
 	}
 
 	let {
@@ -30,13 +48,225 @@
 		onseek
 	}: Props = $props();
 
+	let stage: HTMLDivElement | null = $state(null);
+	let sourcePane: HTMLElement | null = $state(null);
+	let encodedPane: HTMLElement | null = $state(null);
 	let sourceVideo: HTMLVideoElement | null = $state(null);
 	let encodedVideo: HTMLVideoElement | null = $state(null);
 	let playing = $state(false);
 	let duration = $state(0);
 
+	let paneWidth = $state(0);
+	let paneHeight = $state(0);
+	let sourceSize = $state<Size>({ width: 0, height: 0 });
+	let encodedSize = $state<Size>({ width: 0, height: 0 });
+	let zoom = $state(1);
+	let focus = $state<Point>({ x: 0.5, y: 0.5 });
+
+	const pointers = new Map<number, Point>();
+	let dragPoint: Point | null = null;
+	let pinchDistance = 0;
+
 	const frameDuration = $derived(fps > 0 ? 1 / fps : 1 / 30);
 	const activeDefinitions = $derived(METRICS.filter((metric) => metrics.includes(metric.key)));
+	const paneSize = $derived<Size>({ width: paneWidth, height: paneHeight });
+	const zoomLabel = $derived(`${Math.round(zoom * 100)}%`);
+	const sourceStyle = $derived(transformStyle(sourceSize));
+	const encodedStyle = $derived(transformStyle(encodedSize));
+
+	function clamp(value: number, min: number, max: number): number {
+		return Math.min(max, Math.max(min, value));
+	}
+
+	function transformStyle(video: Size): string {
+		if (paneWidth <= 0 || paneHeight <= 0) return '';
+		const transform = transformFor({ scale: zoom, focus }, video, paneSize);
+		return `transform: translate(${transform.tx}px, ${transform.ty}px) scale(${transform.scale});`;
+	}
+
+	function applyState(state: ZoomState) {
+		zoom = state.scale;
+		focus = state.focus;
+	}
+
+	function resetZoom() {
+		zoom = MIN_ZOOM;
+		focus = { x: 0.5, y: 0.5 };
+	}
+
+	function zoomTo(next: number, view: PaneView | null) {
+		const bounded = clampZoom(next);
+		if (view) {
+			applyState(zoomAt({ scale: zoom, focus }, view.video, view.pane, view.point, bounded));
+			return;
+		}
+		applyState(clampFocus({ scale: bounded, focus }, sourceSize, paneSize));
+	}
+
+	function zoomBy(factor: number) {
+		const rect = sourcePane?.getBoundingClientRect();
+		const view = rect
+			? {
+					video: sourceSize,
+					pane: { width: rect.width, height: rect.height },
+					point: { x: rect.width / 2, y: rect.height / 2 }
+				}
+			: null;
+		zoomTo(zoom * factor, view);
+	}
+
+	function paneViewAt(clientX: number, clientY: number): PaneView | null {
+		const sourceRect = sourcePane?.getBoundingClientRect();
+		const encodedRect = encodedPane?.getBoundingClientRect();
+		const inEncoded = encodedRect
+			? clientX >= encodedRect.left &&
+				clientX <= encodedRect.right &&
+				clientY >= encodedRect.top &&
+				clientY <= encodedRect.bottom
+			: false;
+		const rect = inEncoded ? encodedRect : sourceRect;
+		if (!rect) return null;
+
+		return {
+			video: inEncoded ? encodedSize : sourceSize,
+			pane: { width: rect.width, height: rect.height },
+			point: {
+				x: clamp(clientX - rect.left, 0, rect.width),
+				y: clamp(clientY - rect.top, 0, rect.height)
+			}
+		};
+	}
+
+	function pointerDistance(): number {
+		const [a, b] = [...pointers.values()];
+		if (!a || !b) return 0;
+		return Math.hypot(a.x - b.x, a.y - b.y);
+	}
+
+	function handlePointerDown(event: PointerEvent) {
+		if (event.pointerType === 'mouse' && event.button !== 0) return;
+		const point = { x: event.clientX, y: event.clientY };
+		pointers.set(event.pointerId, point);
+		stage?.setPointerCapture(event.pointerId);
+
+		if (pointers.size === 1) {
+			dragPoint = point;
+		} else if (pointers.size === 2) {
+			dragPoint = null;
+			pinchDistance = pointerDistance();
+		}
+	}
+
+	function handlePointerMove(event: PointerEvent) {
+		if (!pointers.has(event.pointerId)) return;
+		const point = { x: event.clientX, y: event.clientY };
+		pointers.set(event.pointerId, point);
+
+		if (pointers.size >= 2) {
+			const distance = pointerDistance();
+			const [a, b] = [...pointers.values()];
+			const view = a && b ? paneViewAt((a.x + b.x) / 2, (a.y + b.y) / 2) : null;
+			if (view && pinchDistance > 0) {
+				zoomTo(zoom * (distance / pinchDistance), view);
+			}
+			pinchDistance = distance;
+			return;
+		}
+
+		if (zoom <= MIN_ZOOM || !dragPoint) {
+			dragPoint = point;
+			return;
+		}
+
+		const view = paneViewAt(point.x, point.y);
+		if (view) {
+			applyState(
+				panBy(
+					{ scale: zoom, focus },
+					view.video,
+					view.pane,
+					point.x - dragPoint.x,
+					point.y - dragPoint.y
+				)
+			);
+		}
+		dragPoint = point;
+	}
+
+	function handlePointerUp(event: PointerEvent) {
+		pointers.delete(event.pointerId);
+		if (stage?.hasPointerCapture(event.pointerId)) {
+			stage.releasePointerCapture(event.pointerId);
+		}
+		const [remaining] = [...pointers.values()];
+		dragPoint = remaining ?? null;
+		pinchDistance = 0;
+	}
+
+	function handleDoubleClick(event: MouseEvent) {
+		event.preventDefault();
+		resetZoom();
+	}
+
+	function panByKey(dx: number, dy: number) {
+		const rect = sourcePane?.getBoundingClientRect();
+		if (!rect || zoom <= MIN_ZOOM) return;
+		applyState(
+			panBy(
+				{ scale: zoom, focus },
+				sourceSize,
+				{ width: rect.width, height: rect.height },
+				dx,
+				dy
+			)
+		);
+	}
+
+	function handleKeyDown(event: KeyboardEvent) {
+		switch (event.key) {
+			case '+':
+			case '=':
+				event.preventDefault();
+				zoomBy(1.25);
+				break;
+			case '-':
+			case '_':
+				event.preventDefault();
+				zoomBy(0.8);
+				break;
+			case '0':
+				event.preventDefault();
+				resetZoom();
+				break;
+			case 'ArrowLeft':
+				event.preventDefault();
+				panByKey(24, 0);
+				break;
+			case 'ArrowRight':
+				event.preventDefault();
+				panByKey(-24, 0);
+				break;
+			case 'ArrowUp':
+				event.preventDefault();
+				panByKey(0, 24);
+				break;
+			case 'ArrowDown':
+				event.preventDefault();
+				panByKey(0, -24);
+				break;
+		}
+	}
+
+	function handleSourceMetadata(event: Event & { currentTarget: HTMLVideoElement }) {
+		const video = event.currentTarget;
+		sourceSize = { width: video.videoWidth, height: video.videoHeight };
+		duration = video.duration || 0;
+	}
+
+	function handleEncodedMetadata(event: Event & { currentTarget: HTMLVideoElement }) {
+		const video = event.currentTarget;
+		encodedSize = { width: video.videoWidth, height: video.videoHeight };
+	}
 
 	function seekAll(next: number, play = false) {
 		const clamped = Math.max(0, Math.min(duration || next, next));
@@ -80,13 +310,27 @@
 	});
 
 	$effect(() => {
-		const video = sourceVideo;
-		if (!video) return;
-		const onMeta = () => {
-			duration = video.duration || 0;
+		// Fit the comparison view again whenever a different pair of files is shown.
+		void sourceUrl;
+		void encodedUrl;
+		resetZoom();
+	});
+
+	$effect(() => {
+		const element = stage;
+		if (!element) return;
+
+		const handleWheel = (event: WheelEvent) => {
+			event.preventDefault();
+			const view = paneViewAt(event.clientX, event.clientY);
+			if (!view) return;
+			const delta =
+				event.deltaMode === 1 ? event.deltaY * 16 : event.deltaMode === 2 ? event.deltaY * 400 : event.deltaY;
+			zoomTo(zoom * Math.exp(-delta * 0.0015), view);
 		};
-		video.addEventListener('loadedmetadata', onMeta);
-		return () => video.removeEventListener('loadedmetadata', onMeta);
+
+		element.addEventListener('wheel', handleWheel, { passive: false });
+		return () => element.removeEventListener('wheel', handleWheel);
 	});
 </script>
 
@@ -118,21 +362,92 @@
 		</div>
 	</div>
 
-	<div class="stage">
-		<figure class="pane">
-			<video bind:this={sourceVideo} src={sourceUrl} muted playsinline preload="metadata"></video>
+	<!-- The stage is a custom pan/zoom surface: it owns pointer gestures and arrow keys. -->
+	<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+	<div
+		class="stage"
+		class:zoomed={zoom > MIN_ZOOM}
+		bind:this={stage}
+		role="application"
+		aria-label="Frame comparison preview"
+		aria-describedby="frame-zoom-hint"
+		tabindex="0"
+		onpointerdown={handlePointerDown}
+		onpointermove={handlePointerMove}
+		onpointerup={handlePointerUp}
+		onpointercancel={handlePointerUp}
+		ondblclick={handleDoubleClick}
+		onkeydown={handleKeyDown}
+		data-zoom={zoom.toFixed(2)}
+		data-focus-x={focus.x.toFixed(4)}
+		data-focus-y={focus.y.toFixed(4)}
+	>
+		<figure class="pane" bind:this={sourcePane} bind:clientWidth={paneWidth} bind:clientHeight={paneHeight}>
+			<video
+				bind:this={sourceVideo}
+				src={sourceUrl}
+				style={sourceStyle}
+				muted
+				playsinline
+				preload="metadata"
+				onloadedmetadata={handleSourceMetadata}
+			></video>
 			<figcaption>
 				<span class="tag source">SOURCE</span>
 				<span class="file" title={sourceName}>{sourceName}</span>
 			</figcaption>
 		</figure>
-		<figure class="pane">
-			<video bind:this={encodedVideo} src={encodedUrl} muted playsinline preload="metadata"></video>
+		<figure class="pane" bind:this={encodedPane}>
+			<video
+				bind:this={encodedVideo}
+				src={encodedUrl}
+				style={encodedStyle}
+				muted
+				playsinline
+				preload="metadata"
+				onloadedmetadata={handleEncodedMetadata}
+			></video>
 			<figcaption>
 				<span class="tag encoded" style={`--tag-color: ${accent}`}>ENCODED</span>
 				<span class="file" title={encodedName}>{encodedName}</span>
 			</figcaption>
 		</figure>
+	</div>
+
+	<div class="stage-foot">
+		<p class="zoom-hint" id="frame-zoom-hint">
+			Scroll to zoom · drag to pan · double-click to reset
+		</p>
+		<div class="zoom-controls">
+			<button
+				type="button"
+				onclick={() => zoomBy(1 / 1.5)}
+				disabled={zoom <= MIN_ZOOM}
+				title="Zoom out"
+				aria-label="Zoom out"
+			>
+				<ZoomOut size={15} />
+			</button>
+			<button
+				type="button"
+				class="zoom-level mono"
+				onclick={resetZoom}
+				disabled={zoom <= MIN_ZOOM}
+				title="Reset zoom"
+				aria-label={`Reset zoom (${zoomLabel})`}
+			>
+				{zoomLabel}
+			</button>
+			<button
+				type="button"
+				onclick={() => zoomBy(1.5)}
+				disabled={zoom >= MAX_ZOOM}
+				title="Zoom in"
+				aria-label="Zoom in"
+			>
+				<ZoomIn size={15} />
+			</button>
+		</div>
 	</div>
 
 	<div class="scrub">
@@ -174,7 +489,8 @@
 		gap: 6px;
 	}
 
-	.transport button {
+	.transport button,
+	.zoom-controls button {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -192,10 +508,17 @@
 			background 120ms ease;
 	}
 
-	.transport button:hover {
+	.transport button:hover:not(:disabled),
+	.zoom-controls button:hover:not(:disabled) {
 		color: var(--text);
 		border-color: var(--border-strong);
 		background: var(--panel-3);
+	}
+
+	.transport button:disabled,
+	.zoom-controls button:disabled {
+		opacity: 0.45;
+		cursor: default;
 	}
 
 	.transport .play {
@@ -248,9 +571,27 @@
 	}
 
 	.stage {
+		position: relative;
 		display: grid;
 		grid-template-columns: 1fr 1fr;
 		gap: 8px;
+		touch-action: none;
+		user-select: none;
+		outline: none;
+	}
+
+	.stage:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 3px;
+		border-radius: var(--radius-sm);
+	}
+
+	.stage.zoomed {
+		cursor: grab;
+	}
+
+	.stage.zoomed:active {
+		cursor: grabbing;
 	}
 
 	.pane {
@@ -268,10 +609,14 @@
 		aspect-ratio: 16 / 9;
 		object-fit: contain;
 		background: #000;
+		transform-origin: 0 0;
+		will-change: transform;
+		pointer-events: none;
 	}
 
 	figcaption {
 		position: absolute;
+		z-index: 2;
 		left: 8px;
 		right: 8px;
 		bottom: 8px;
@@ -312,6 +657,32 @@
 		color: var(--text);
 		background: rgba(6, 7, 11, 0.65);
 		backdrop-filter: blur(6px);
+	}
+
+	.stage-foot {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		flex-wrap: wrap;
+	}
+
+	.zoom-hint {
+		margin: 0;
+		font-size: 0.68rem;
+		color: var(--text-dim);
+	}
+
+	.zoom-controls {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+	}
+
+	.zoom-controls .zoom-level {
+		min-width: 52px;
+		font-size: 0.7rem;
+		color: var(--text);
 	}
 
 	.scrub input {
