@@ -310,7 +310,8 @@ test('warns immediately when an encode differs in length from the source', async
 		.setInputFiles(path.join(media, 'encoded-1080-long.mp4'));
 
 	await expect(page.locator('.media-list .warning')).toBeVisible({ timeout: 60_000 });
-	await expect(page.locator('.media-list .warning')).toContainText('longer than the source');
+	await expect(page.locator('.media-list .warning')).toContainText('more frames than the source');
+	await expect(page.locator('.media-list .warning')).toContainText('200 vs 75');
 	await expect(page.locator('.alert.warn')).toContainText('length from the source');
 	await expect(page.getByRole('button', { name: /run comparison/i })).toBeEnabled();
 });
