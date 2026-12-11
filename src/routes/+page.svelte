@@ -138,12 +138,6 @@
 		</div>
 		<div class="topbar-right">
 			<EngineStatus status={app.engineStatus} version={app.engineVersion} error={app.engineError} />
-			{#if app.source || app.encoded.length > 0}
-				<button type="button" class="ghost" onclick={clearAll} title="Clear all media">
-					<Trash2 size={14} />
-					Clear
-				</button>
-			{/if}
 		</div>
 	</header>
 
@@ -159,6 +153,10 @@
 					<p class="field-note">
 						{formatResolution(app.source.width, app.source.height)} reference
 					</p>
+					<button type="button" class="ghost clear-project" onclick={clearAll} title="Clear all media">
+						<Trash2 size={14} />
+						Clear project
+					</button>
 				{:else}
 					<Dropzone
 						label="Drop the reference video"
@@ -466,6 +464,12 @@
 	.ghost:hover {
 		color: var(--rose);
 		border-color: rgba(251, 113, 133, 0.35);
+	}
+
+	.clear-project {
+		justify-content: center;
+		width: 100%;
+		padding: 8px 10px;
 	}
 
 	.layout {
