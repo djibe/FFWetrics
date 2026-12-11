@@ -232,6 +232,7 @@
 					duration={app.duration}
 					start={app.start}
 					end={app.end}
+					sourceUrl={app.source?.url ?? ''}
 					disabled={!app.source || app.running}
 					onchange={(start, end) => app.setRange(start, end)}
 					onreset={() => app.resetRange()}

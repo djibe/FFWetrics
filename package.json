@@ -1,6 +1,6 @@
 {
 	"name": "ffwetrics",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "Browser-only video quality metrics: compare encodes against a reference with VMAF, PSNR and SSIM, entirely locally.",
 	"type": "module",
 	"imports": {
