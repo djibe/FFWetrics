@@ -28,8 +28,10 @@ uploads, no backend, no analytics.
 
 ## Requirements
 
-- **Chromium** (Chrome/Edge). The core uses `SharedArrayBuffer` + pthreads, so the page must be
-  served with cross-origin isolation headers (already configured for dev, preview and Netlify).
+- **A Chromium-based browser** (Chrome, Edge, Brave, Opera). The core uses `SharedArrayBuffer` +
+  pthreads, so the page must be served with cross-origin isolation headers (already configured
+  for dev, preview and Netlify). Firefox, Safari and other engines show an in-app notice and are
+  not supported yet.
 - A desktop-class machine; 1080p / ~15 minutes is the target workload.
 
 ## Development

@@ -20,6 +20,10 @@
 	import FramePreview from '#lib/components/FramePreview.svelte';
 	import ResultsPanel from '#lib/components/ResultsPanel.svelte';
 	import EngineStatus from '#lib/components/EngineStatus.svelte';
+	import BrowserNotice from '#lib/components/BrowserNotice.svelte';
+	import { isSupportedBrowser } from '#lib/browser';
+
+	const supportedBrowser = isSupportedBrowser();
 
 	const series = $derived(buildChartSeries(app.encoded, app.runs));
 
@@ -128,6 +132,10 @@
 </svelte:head>
 
 <div class="shell">
+	{#if !supportedBrowser}
+		<BrowserNotice />
+	{/if}
+
 	<header class="topbar">
 		<div class="brand">
 			<span class="mark"><ScanLine size={19} strokeWidth={2} /></span>

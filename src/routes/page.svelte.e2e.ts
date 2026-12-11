@@ -4,6 +4,35 @@ import path from 'node:path';
 
 const media = path.resolve('test-media');
 
+const FIREFOX_UA =
+	'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:141.0) Gecko/20100101 Firefox/141.0';
+
+test.describe('browser support notice', () => {
+	test.use({ userAgent: FIREFOX_UA });
+
+	test('warns Firefox users that a Chromium browser is required', async ({ page }) => {
+		await page.goto('/');
+
+		const notice = page.locator('.browser-notice');
+		await expect(notice).toBeVisible();
+		await expect(notice).toContainText('Chrome (or another Chromium browser) is required');
+		await expect(notice.getByRole('link', { name: /get chrome/i })).toHaveAttribute(
+			'href',
+			'https://www.google.com/chrome/'
+		);
+
+		await notice.getByRole('button', { name: /dismiss/i }).click();
+		await expect(notice).toHaveCount(0);
+	});
+});
+
+test.describe('supported browser', () => {
+	test('does not show the notice under Chromium', async ({ page }) => {
+		await page.goto('/');
+		await expect(page.locator('.browser-notice')).toHaveCount(0);
+	});
+});
+
 declare global {
 	interface Window {
 		__ffwHeapBytes?: number[];
