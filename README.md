@@ -1,4 +1,4 @@
-# FFWetrics
+# FFWetrics (ffmpeg Web Metrics)
 
 Browser-only video quality metrics, inspired by [FFMetrics](https://github.com/fifonik/FFMetrics).
 
