@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Check } from 'lucide-svelte';
+	import { Check } from '@lucide/svelte';
 	import { METRICS } from '#lib/metrics';
 	import type { MetricKey, MetricsSelection } from '#lib/types';
 

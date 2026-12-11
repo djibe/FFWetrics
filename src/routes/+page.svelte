@@ -8,7 +8,7 @@
 		Square,
 		Trash2,
 		X
-	} from 'lucide-svelte';
+	} from '@lucide/svelte';
 	import { app } from '#lib/app.svelte';
 	import { buildChartSeries, statsFor, toCsv, buildSummaryExport, runColor } from '#lib/metrics';
 	import { downloadText, formatMetricValue, formatResolution } from '#lib/format';

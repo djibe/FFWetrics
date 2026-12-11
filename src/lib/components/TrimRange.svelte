@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { RotateCcw } from 'lucide-svelte';
+	import { RotateCcw } from '@lucide/svelte';
 	import { formatDuration } from '#lib/format';
 
 	interface Props {

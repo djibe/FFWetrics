@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { LoaderCircle, Film, TriangleAlert, Trash2 } from 'lucide-svelte';
+	import { LoaderCircle, Film, TriangleAlert, Trash2 } from '@lucide/svelte';
 	import { formatBytes, formatDuration, formatFps, formatInt, formatResolution } from '#lib/format';
 	import type { MediaItem, RunState } from '#lib/types';
 

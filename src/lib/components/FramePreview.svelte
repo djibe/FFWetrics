@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-svelte';
+	import { ChevronLeft, ChevronRight, Pause, Play } from '@lucide/svelte';
 	import { formatMetricValue } from '#lib/format';
 	import type { FrameMetric, MetricKey } from '#lib/types';
 	import { METRICS } from '#lib/metrics';

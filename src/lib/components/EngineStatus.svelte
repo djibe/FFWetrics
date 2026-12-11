@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Cpu, LoaderCircle, ShieldCheck, TriangleAlert } from 'lucide-svelte';
+	import { Cpu, LoaderCircle, ShieldCheck, TriangleAlert } from '@lucide/svelte';
 	import type { EngineStatus } from '#lib/engine';
 
 	interface Props {

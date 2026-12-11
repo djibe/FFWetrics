@@ -8,15 +8,15 @@
 		"#lib/*": "./src/lib/*"
 	},
 	"author": "Jean-Baptiste FRON",
-  "license": "CC-BY-SA-4.0",
+	"license": "CC-BY-SA-4.0",
 	"repository": {
-    "type": "git",
-    "url": "https://github.com/djibe/FFWetrics.git"
-  },
-  "bugs": {
-    "url": "https://github.com/djibe/FFWetrics/issues"
-  },
-  "homepage": "https://ffwetrics.netlify.app/",
+		"type": "git",
+		"url": "https://github.com/djibe/FFWetrics.git"
+	},
+	"bugs": {
+		"url": "https://github.com/djibe/FFWetrics/issues"
+	},
+	"homepage": "https://ffwetrics.netlify.app/",
 	"scripts": {
 		"dev": "vite dev",
 		"build": "vite build",
@@ -30,22 +30,22 @@
 		"core:build": "docker buildx build --target artifacts --output type=local,dest=static/cores/ffmpeg-9.0.2-libvmaf-3.2.0 -f core/Dockerfile core"
 	},
 	"devDependencies": {
-		"@playwright/test": "^1.65.1",
+		"@playwright/test": "^1.65.2",
 		"@sveltejs/adapter-static": "^4.0.1",
-		"@sveltejs/kit": "^3.2.0",
-		"@sveltejs/vite-plugin-svelte": "^7.3.1",
+		"@sveltejs/kit": "^3.5.2",
+		"@sveltejs/vite-plugin-svelte": "^7.3.3",
 		"@tailwindcss/vite": "^4.3.5",
 		"@types/node": "^26.6.11",
-		"svelte": "^5.57.3",
-		"svelte-check": "^4.7.8",
+		"svelte": "^5.60.2",
+		"svelte-check": "^4.7.9",
 		"tailwindcss": "^4.3.5",
 		"typescript": "^6.0.3",
-		"vite": "^8.3.8",
-		"vitest": "^5.1.0"
+		"vite": "^8.4.2",
+		"vitest": "^5.1.2"
 	},
 	"dependencies": {
 		"@fontsource-variable/inter": "^5.3.1",
-		"lucide-svelte": "^1.0.1",
+		"@lucide/svelte": "^1.89.0",
 		"uplot": "^1.6.32"
 	}
 }

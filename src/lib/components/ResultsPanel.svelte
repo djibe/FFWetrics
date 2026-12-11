@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Braces, Download, TableProperties, TriangleAlert } from 'lucide-svelte';
+	import { Braces, Download, TableProperties, TriangleAlert } from '@lucide/svelte';
 	import { computeStats, statsFor } from '#lib/metrics';
 	import { formatInt, formatMetricValue } from '#lib/format';
 	import type { MediaItem, RunState } from '#lib/types';

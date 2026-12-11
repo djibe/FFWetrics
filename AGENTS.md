@@ -117,6 +117,11 @@ Import shared code through the `#lib/*` alias (e.g. `import { formatBytes } from
   COOP/COEP for dev and preview; `netlify.toml` sets them in production. If the engine fails
   to start locally, check those headers first.
 - Chromium is the supported browser for the current MVP.
+- `typescript` stays on 6.x, which is what SvelteKit 3 supports. TypeScript 7's native build
+  no longer exposes the classic Compiler API, so `svelte-kit sync` and `svelte-check` need
+  7.1+ (or the `@typescript/native` alias plus `svelte-check --tsgo`). Do not bump it as a
+  routine dependency update.
+- `lucide-svelte` is deprecated; icons come from `@lucide/svelte` (same icon names).
 - The core is memory-hungry: `INITIAL_MEMORY` 512 MB, growable to 2 GB. libvmaf allocates
   feature buffers per thread at the source resolution, so `fw_core.cpp` caps the VMAF thread
   count by resolution (8 ≤720p, 6 at 1080p, 4 at 1440p, 2 at 4K, 1 for 4K 10-bit) and refuses
