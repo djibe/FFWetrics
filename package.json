@@ -1,7 +1,7 @@
 {
 	"name": "ffwetrics",
 	"version": "0.1.0",
-	"description": "Web equivalent of FFMetrics: Visual Quality Metrics visualization (VMAF, SSIM, PSNR comparison) Web equivalent of FFMetrics: Visual Quality Metrics visualization (VMAF, SSIM, PSNR comparison) using ffmpeg in browser",
+	"description": "Browser-only video quality metrics: compare encodes against a reference with VMAF, PSNR and SSIM, entirely locally.",
 	"type": "module",
 	"imports": {
 		"#lib": "./src/lib/index.js",
@@ -27,7 +27,8 @@
 		"test:unit": "vitest",
 		"test": "npm run test:unit -- --run && npm run test:e2e",
 		"test:e2e": "playwright install && playwright test",
-		"core:build": "docker buildx build --target artifacts --output type=local,dest=static/cores/ffmpeg-9.0.2-libvmaf-3.2.0 -f core/Dockerfile core"
+		"core:build": "docker buildx build --target artifacts --output type=local,dest=static/cores/ffmpeg-9.0.2-libvmaf-3.2.0 -f core/Dockerfile core",
+		"seo:assets": "node scripts/gen-seo-assets.mjs"
 	},
 	"devDependencies": {
 		"@playwright/test": "^1.65.2",

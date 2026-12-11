@@ -1,3 +1,8 @@
 # allow crawling everything by default
 User-agent: *
 Disallow:
+
+# The metrics core is a ~7 MB binary that crawlers never need.
+Disallow: /cores/
+
+Sitemap: https://ffwetrics.netlify.app/sitemap.xml

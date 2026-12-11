@@ -123,14 +123,6 @@
 	}
 </script>
 
-<svelte:head>
-	<title>FFWetrics · in-browser video quality metrics</title>
-	<meta
-		name="description"
-		content="Compare encoded videos against a source with VMAF, PSNR and SSIM. Runs entirely in your browser."
-	/>
-</svelte:head>
-
 <div class="shell">
 	{#if !supportedBrowser}
 		<BrowserNotice />

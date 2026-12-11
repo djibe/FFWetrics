@@ -3,10 +3,82 @@
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
-		<meta name="text-scale" content="scale" />
+		<meta name="color-scheme" content="dark" />
+		<meta name="theme-color" content="#06070b" />
+
+		<title>FFWetrics — In-Browser VMAF, PSNR &amp; SSIM Video Comparison</title>
+		<meta
+			name="description"
+			content="Score encodes against a reference with frame-by-frame VMAF, PSNR and SSIM — AV1, HEVC, H.264 and VP9. Runs 100% locally in your browser, no uploads."
+		/>
+		<link rel="canonical" href="https://ffwetrics.netlify.app/" />
+		<meta name="robots" content="index, follow, max-image-preview:large" />
+		<meta name="application-name" content="FFWetrics" />
+		<meta name="author" content="Jean-Baptiste FRON" />
+
+		<meta property="og:type" content="website" />
+		<meta property="og:site_name" content="FFWetrics" />
+		<meta property="og:url" content="https://ffwetrics.netlify.app/" />
+		<meta property="og:title" content="FFWetrics — In-Browser Video Quality Metrics" />
+		<meta
+			property="og:description"
+			content="Per-frame VMAF, PSNR and SSIM for your encodes, computed entirely in the browser. Free, private, no uploads."
+		/>
+		<meta property="og:image" content="https://ffwetrics.netlify.app/og-image.png" />
+		<meta property="og:image:type" content="image/png" />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+		<meta property="og:image:alt" content="FFWetrics per-frame VMAF chart comparing encoded videos" />
+		<meta property="og:locale" content="en_US" />
+
+		<meta name="twitter:card" content="summary_large_image" />
+		<meta name="twitter:title" content="FFWetrics — In-Browser Video Quality Metrics" />
+		<meta
+			name="twitter:description"
+			content="Frame-by-frame VMAF, PSNR and SSIM for your encodes — computed locally in your browser."
+		/>
+		<meta name="twitter:image" content="https://ffwetrics.netlify.app/og-image.png" />
+		<meta name="twitter:image:alt" content="FFWetrics per-frame VMAF chart comparing encoded videos" />
+
+		<link rel="icon" href="/favicon.ico" sizes="32x32" />
+		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+		<link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+
+		<script type="application/ld+json">
+			{
+				"@context": "https://schema.org",
+				"@type": "WebApplication",
+				"name": "FFWetrics",
+				"url": "https://ffwetrics.netlify.app/",
+				"description": "Browser-only video quality metrics tool that scores encodes against a reference with VMAF, PSNR and SSIM.",
+				"applicationCategory": "MultimediaApplication",
+				"operatingSystem": "Chrome, Edge, Brave, Opera",
+				"browserRequirements": "Requires a Chromium-based browser with WebAssembly, Web Workers and SharedArrayBuffer",
+				"isAccessibleForFree": true,
+				"softwareVersion": "0.1.0",
+				"license": "https://creativecommons.org/licenses/by-sa/4.0/",
+				"author": { "@type": "Person", "name": "Jean-Baptiste FRON", "url": "https://github.com/djibe" },
+				"sameAs": ["https://github.com/djibe/FFWetrics"],
+				"offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+				"featureList": [
+					"VMAF, PSNR and SSIM",
+					"Per-frame charts and frame inspector",
+					"CSV and JSON export",
+					"100% local processing"
+				]
+			}
+		</script>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">
+		<noscript>
+			<h1>FFWetrics — in-browser video quality metrics</h1>
+			<p>
+				FFWetrics compares encoded videos against a reference with VMAF, PSNR and SSIM, entirely in
+				your browser. JavaScript is required to run an analysis.
+				<a href="https://github.com/djibe/FFWetrics">Source code on GitHub</a>.
+			</p>
+		</noscript>
 		<div style="display: contents">%sveltekit.body%</div>
 	</body>
 </html>
