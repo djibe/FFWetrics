@@ -2,6 +2,8 @@
 
 Browser-only video quality metrics, inspired by [FFMetrics](https://github.com/fifonik/FFMetrics).
 
+The purpose of this web app is to measure how much details have been preserved during video encoding, without installing executables.
+
 Drop one reference video and any number of encodes, trim the range you care about, and score
 **VMAF**, **PSNR** and **SSIM** frame by frame. Everything runs locally in the browser — no
 uploads, no backend, no analytics.
@@ -20,8 +22,8 @@ uploads, no backend, no analytics.
   presentation timestamp.
 - **VMAF, PSNR and SSIM** — choose any combination. VMAF uses the built-in
   `vmaf_v0.6.1` model and automatically switches to `vmaf_4k_v0.6.1` for 4K sources.
-- **Per-frame results** — interactive chart with zoom, a frame inspector that seeks the source
-  and encode together, and summary statistics (mean/min/max/percentiles).
+- **Per-frame results** — interactive chart with zoom, a zoomable frame inspector that seeks
+  the source and encode together, and summary statistics (mean/min/max/percentiles).
 - **Export** — per-frame CSV and a JSON summary.
 - **Automatic normalisation** — encodes are scaled to the source resolution and converted to
   8-bit YUV 4:2:0. FPS, duration, resolution and colour-range mismatches are reported as notices.
