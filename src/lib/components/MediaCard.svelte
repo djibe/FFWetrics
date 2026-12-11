@@ -8,12 +8,13 @@
 		kind: 'source' | 'encoded';
 		color?: string;
 		run?: RunState;
+		warning?: string;
 		focused?: boolean;
 		onremove?: () => void;
 		onfocus?: () => void;
 	}
 
-	let { item, kind, color, run, focused = false, onremove, onfocus }: Props = $props();
+	let { item, kind, color, run, warning, focused = false, onremove, onfocus }: Props = $props();
 
 	const statusLabel = $derived.by(() => {
 		if (kind === 'source') return 'Source';
@@ -78,6 +79,13 @@
 					<span>{item.exact.pixelFormat}</span>
 				</div>
 			{/if}
+		{/if}
+
+		{#if warning}
+			<p class="warning">
+				<TriangleAlert size={12} />
+				<span>{warning}</span>
+			</p>
 		{/if}
 
 		{#if run?.status === 'running'}
@@ -253,6 +261,26 @@
 		font-size: 0.71rem;
 		line-height: 1.35;
 		color: var(--rose);
+	}
+
+	.warning {
+		display: flex;
+		align-items: flex-start;
+		gap: 5px;
+		margin: 2px 0 0;
+		font-size: 0.71rem;
+		line-height: 1.35;
+		color: var(--amber);
+	}
+
+	.warning span {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.warning :global(svg) {
+		flex: none;
+		margin-top: 1px;
 	}
 
 	.progress {

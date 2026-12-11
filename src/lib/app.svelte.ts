@@ -1,6 +1,6 @@
 import { engine, type EngineStatus } from './engine';
 import { METRICS, selectedMetrics } from './metrics';
-import { createMediaItem, fileSignature, isVideoFile } from './media';
+import { createMediaItem, fileSignature, isVideoFile, lengthWarning } from './media';
 import type { MediaItem, MetricKey, MetricsSelection, RunState } from './types';
 
 const INITIAL_METRICS: MetricsSelection = { vmaf: true, psnr: true, ssim: true };
@@ -36,6 +36,20 @@ class AppStore {
 	);
 
 	hasResults = $derived(this.doneRuns.length > 0);
+
+	lengthWarnings = $derived.by(() => {
+		const warnings: Record<string, string> = {};
+		const source = this.source?.exact;
+		if (!source) return warnings;
+		for (const item of this.encoded) {
+			if (!item.exact) continue;
+			const warning = lengthWarning(source, item.exact);
+			if (warning) warnings[item.id] = warning;
+		}
+		return warnings;
+	});
+
+	lengthMismatchCount = $derived(Object.keys(this.lengthWarnings).length);
 
 	focusedRun = $derived.by(() => {
 		const id = this.focusedId ?? this.doneRuns[0]?.id ?? null;

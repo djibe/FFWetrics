@@ -235,3 +235,28 @@ test('keeps the 1080p heap flat over a long encode', async ({ page }) => {
 	expect(await lastHeapMb(page)).toBeGreaterThanOrEqual(512);
 });
 
+test('warns immediately when an encode differs in length from the source', async ({ page }) => {
+	test.setTimeout(180_000);
+
+	await page.goto('/');
+	await page.locator('input[type=file]').first().setInputFiles(path.join(media, 'source.mp4'));
+	await expect(page.locator('.status')).toHaveAttribute('data-status', 'ready', {
+		timeout: 180_000
+	});
+	await expect
+		.poll(async () => Number(await page.locator('#trim-end').inputValue()), { timeout: 60_000 })
+		.toBeGreaterThan(0);
+
+	// source.mp4 is 3s; this encode is 8s. The warning comes from probe
+	// metadata, so it must be visible before any comparison is run.
+	await page
+		.locator('input[type=file]')
+		.first()
+		.setInputFiles(path.join(media, 'encoded-1080-long.mp4'));
+
+	await expect(page.locator('.media-list .warning')).toBeVisible({ timeout: 60_000 });
+	await expect(page.locator('.media-list .warning')).toContainText('longer than the source');
+	await expect(page.locator('.alert.warn')).toContainText('length from the source');
+	await expect(page.getByRole('button', { name: /run comparison/i })).toBeEnabled();
+});
+

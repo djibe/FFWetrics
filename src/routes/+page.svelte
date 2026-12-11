@@ -7,6 +7,7 @@
 		ScanLine,
 		Square,
 		Trash2,
+		TriangleAlert,
 		X
 	} from '@lucide/svelte';
 	import { app } from '#lib/app.svelte';
@@ -53,6 +54,13 @@
 			.map((item) => ({ item, run: app.runs[item.id] }))
 			.filter((entry) => entry.run?.status === 'done' && entry.run.result)
 	);
+
+	const lengthSummary = $derived.by(() => {
+		const count = app.lengthMismatchCount;
+		if (count === 0) return '';
+		const subject = count === 1 ? '1 encoded video differs' : `${count} encoded videos differ`;
+		return `${subject} in length from the source. Both must have the same length.`;
+	});
 
 	const overallProgress = $derived.by(() => {
 		if (app.encoded.length === 0) return 0;
@@ -182,6 +190,7 @@
 									kind="encoded"
 									color={runColor(index)}
 									run={app.runs[item.id]}
+									warning={app.lengthWarnings[item.id]}
 									focused={focused?.item.id === item.id}
 									onfocus={() => app.focusRun(item.id)}
 									onremove={() => app.removeEncoded(item.id)}
@@ -257,6 +266,13 @@
 					{/if}
 				</p>
 			</section>
+
+			{#if lengthSummary}
+				<div class="alert warn">
+					<TriangleAlert size={15} />
+					<span>{lengthSummary}</span>
+				</div>
+			{/if}
 
 			{#if app.error}
 				<div class="alert">
@@ -648,6 +664,12 @@
 		background: var(--rose-soft);
 		border: 1px solid rgba(251, 113, 133, 0.28);
 		border-radius: var(--radius-sm);
+	}
+
+	.alert.warn {
+		color: var(--amber);
+		background: var(--amber-soft);
+		border-color: rgba(251, 191, 36, 0.28);
 	}
 
 	.alert span {
