@@ -48,6 +48,16 @@ export function formatMetricValue(value: number | null | undefined, digits = 2):
 	return value.toFixed(digits);
 }
 
+export function formatMilliseconds(ms: number): string {
+	if (!Number.isFinite(ms) || ms < 0) return '—';
+	if (ms < 1000) return `${ms < 10 ? ms.toFixed(1) : Math.round(ms)} ms`;
+	if (ms < 60_000) {
+		const seconds = ms / 1000;
+		return `${seconds.toFixed(seconds < 10 ? 2 : 1)} s`;
+	}
+	return formatDuration(ms / 1000);
+}
+
 export function formatInt(value: number): string {
 	if (!Number.isFinite(value)) return '—';
 	return new Intl.NumberFormat('en-US').format(Math.round(value));

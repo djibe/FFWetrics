@@ -12,6 +12,8 @@ class AppStore {
 	metrics = $state<MetricsSelection>({ ...INITIAL_METRICS });
 	start = $state(0);
 	end = $state(0);
+	/** Analyse every Nth frame (1 = every frame). */
+	frameStep = $state(1);
 
 	runs = $state<Record<string, RunState>>({});
 	running = $state(false);
@@ -264,7 +266,7 @@ class AppStore {
 						end,
 						metrics: { ...this.metrics },
 						model: '',
-						frameStep: 1
+						frameStep: this.frameStep
 					},
 					(current, total) => {
 						const ratio = total > 0 ? current / total : 0;

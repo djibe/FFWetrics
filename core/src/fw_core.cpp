@@ -13,6 +13,7 @@
 
 #include <emscripten/bind.h>
 #include <emscripten/em_js.h>
+#include <emscripten/emscripten.h>
 #include <emscripten/heap.h>
 
 extern "C" {
@@ -45,6 +46,12 @@ static int *g_cancel_ptr = nullptr;
 
 static bool is_cancelled() {
     return g_cancel_ptr != nullptr && *g_cancel_ptr != 0;
+}
+
+// Monotonic wall-clock time in milliseconds. Used only for the per-run stage
+// breakdown reported in the result JSON; the analysis itself is unchanged.
+static double now_ms() {
+    return emscripten_get_now();
 }
 
 EM_JS(void, fw_emit_progress, (int current, int total), {
@@ -482,18 +489,22 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
         n_threads = 16;
     }
 
+    const double total_start = now_ms();
+
     VideoInfo ref_info;
     VideoInfo dist_info;
     std::string error;
 
     // Probe first: this gives us the model size and mismatch warnings before
     // opening both readers.
+    const double probe_start = now_ms();
     if (!probe_file(ref_path, ref_info, error)) {
         return error_json("Reference: " + error);
     }
     if (!probe_file(dist_path, dist_info, error)) {
         return error_json("Encoded: " + error);
     }
+    const double probe_ms = now_ms() - probe_start;
 
     const double ref_mp = megapixels(ref_info);
     const double dist_mp = megapixels(dist_info);
@@ -548,13 +559,16 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
 
     FrameReader ref_reader;
     FrameReader dist_reader;
+    const double open_start = now_ms();
     if (!ref_reader.open(ref_path, start, end, error)) {
         return error_json("Reference: " + error);
     }
     if (!dist_reader.open(dist_path, start, end, error)) {
         return error_json("Encoded: " + error);
     }
+    const double open_ms = now_ms() - open_start;
 
+    const double setup_start = now_ms();
     VmafConfiguration vmaf_config = {VMAF_LOG_LEVEL_ERROR, static_cast<unsigned>(n_threads),
                                      static_cast<unsigned>(frame_step), 0, 0};
     VmafContext *vmaf = nullptr;
@@ -635,6 +649,7 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
             "Could not reserve memory for VMAF pictures; try a shorter range or a smaller "
             "resolution.");
     }
+    const double setup_ms = now_ms() - setup_start;
 
     SwsContext *ref_sws = nullptr;
     SwsContext *dist_sws = nullptr;
@@ -651,19 +666,30 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
     bool decode_error = false;
     int last_progress = -1;
 
+    double decode_ref_ms = 0.0;
+    double decode_dist_ms = 0.0;
+    double scale_ms = 0.0;
+    double fetch_ms = 0.0;
+    double enqueue_ms = 0.0;
+    size_t heap_peak_bytes = static_cast<size_t>(emscripten_get_heap_size());
+
     while (true) {
         if (is_cancelled()) {
             cancelled = true;
             break;
         }
 
+        const double decode_ref_start = now_ms();
         AVFrame *ref_frame = ref_reader.next(error);
+        decode_ref_ms += now_ms() - decode_ref_start;
         if (!ref_frame) {
             if (!error.empty()) decode_error = true;
             break;
         }
 
+        const double decode_dist_start = now_ms();
         AVFrame *dist_frame = dist_reader.next(error);
+        decode_dist_ms += now_ms() - decode_dist_start;
         if (!dist_frame) {
             av_frame_free(&ref_frame);
             if (!error.empty()) decode_error = true;
@@ -703,6 +729,7 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
             }
         }
 
+        const double fetch_start = now_ms();
         VmafPicture ref_pic;
         VmafPicture dist_pic;
         if (vmaf_fetch_preallocated_picture(vmaf, &ref_pic) < 0) {
@@ -721,6 +748,7 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
             error = "Could not reserve an encoded VMAF picture";
             break;
         }
+        fetch_ms += now_ms() - fetch_start;
 
         int ref_stride[4] = {static_cast<int>(ref_pic.stride[0]),
                              static_cast<int>(ref_pic.stride[1]),
@@ -736,14 +764,18 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
                                 static_cast<uint8_t *>(dist_pic.data[1]),
                                 static_cast<uint8_t *>(dist_pic.data[2]), nullptr};
 
+        const double scale_start = now_ms();
         sws_scale(ref_sws, ref_frame->data, ref_frame->linesize, 0, ref_frame->height,
                   ref_dst, ref_stride);
         sws_scale(dist_sws, dist_frame->data, dist_frame->linesize, 0, dist_frame->height,
                   dist_dst, dist_stride);
+        scale_ms += now_ms() - scale_start;
 
         frame_times.push_back(ref_reader.timestamp(ref_frame));
 
+        const double enqueue_start = now_ms();
         ret = vmaf_read_pictures(vmaf, &ref_pic, &dist_pic, static_cast<unsigned>(index));
+        enqueue_ms += now_ms() - enqueue_start;
 
         av_frame_free(&ref_frame);
         av_frame_free(&dist_frame);
@@ -765,6 +797,8 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
             last_progress = index;
             fw_emit_progress(index, estimated_frames);
         }
+        heap_peak_bytes =
+            std::max(heap_peak_bytes, static_cast<size_t>(emscripten_get_heap_size()));
     }
 
     if (ref_sws) sws_freeContext(ref_sws);
@@ -772,18 +806,24 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
 
     // Flush the feature extractors. With n_threads > 1, per-frame scores only
     // become available after this point.
+    double flush_ms = 0.0;
     if (!cancelled && !decode_error && index > 0) {
         fw_emit_progress(index, estimated_frames);
+        const double flush_start = now_ms();
         ret = vmaf_read_pictures(vmaf, nullptr, nullptr, 0);
+        flush_ms = now_ms() - flush_start;
         if (ret < 0) {
             decode_error = true;
             error = "libvmaf could not flush";
         }
     }
+    heap_peak_bytes = std::max(heap_peak_bytes, static_cast<size_t>(emscripten_get_heap_size()));
 
     std::ostringstream frames;
     frames << "[";
     bool first_frame = true;
+    double score_ms = 0.0;
+    double json_ms = 0.0;
 
     if (!cancelled && !decode_error && index > 0) {
         for (int i = 0; i < index; i++) {
@@ -795,6 +835,7 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
                 continue;
             }
 
+            const double score_start = now_ms();
             double vmaf_score = std::nan("");
             double psnr_score = std::nan("");
             double ssim_score = std::nan("");
@@ -828,7 +869,9 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
                     ssim_score = score;
                 }
             }
+            score_ms += now_ms() - score_start;
 
+            const double json_start = now_ms();
             if (!first_frame) {
                 frames << ",";
             }
@@ -841,6 +884,7 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
             frames << "\"psnr\":" << json_number(psnr_score, 4) << ",";
             frames << "\"ssim\":" << json_number(ssim_score, 6);
             frames << "}";
+            json_ms += now_ms() - json_start;
         }
     }
     frames << "]";
@@ -849,6 +893,9 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
         vmaf_model_destroy(model);
     }
     vmaf_close(vmaf);
+
+    heap_peak_bytes = std::max(heap_peak_bytes, static_cast<size_t>(emscripten_get_heap_size()));
+    const double total_ms = now_ms() - total_start;
 
     if (cancelled) {
         return error_json("cancelled");
@@ -881,6 +928,22 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
     result << "\"frameStep\":" << frame_step << ",";
     result << "\"threads\":" << n_threads << ",";
     result << "\"heapBytes\":" << emscripten_get_heap_size() << ",";
+    result << "\"timing\":{";
+    result << "\"totalMs\":" << json_number(total_ms, 2) << ",";
+    result << "\"probeMs\":" << json_number(probe_ms, 2) << ",";
+    result << "\"openMs\":" << json_number(open_ms, 2) << ",";
+    result << "\"setupMs\":" << json_number(setup_ms, 2) << ",";
+    result << "\"decodeRefMs\":" << json_number(decode_ref_ms, 2) << ",";
+    result << "\"decodeDistMs\":" << json_number(decode_dist_ms, 2) << ",";
+    result << "\"scaleMs\":" << json_number(scale_ms, 2) << ",";
+    result << "\"fetchWaitMs\":" << json_number(fetch_ms, 2) << ",";
+    result << "\"enqueueMs\":" << json_number(enqueue_ms, 2) << ",";
+    result << "\"flushMs\":" << json_number(flush_ms, 2) << ",";
+    result << "\"scoreMs\":" << json_number(score_ms, 2) << ",";
+    result << "\"jsonMs\":" << json_number(json_ms, 2) << ",";
+    result << "\"heapPeakBytes\":"
+           << static_cast<unsigned long long>(heap_peak_bytes);
+    result << "},";
     result << "\"decodedFrames\":" << index << ",";
     result << "\"frames\":" << frames.str() << ",";
     result << "\"warnings\":" << warnings_json.str();

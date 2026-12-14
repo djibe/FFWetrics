@@ -1,11 +1,13 @@
 import type {
 	AnalysisResult,
+	AnalysisTiming,
 	ChartSeries,
 	FrameMetric,
 	MediaItem,
 	MetricKey,
 	MetricStats,
 	MetricsSelection,
+	ProbeInfo,
 	RunState
 } from './types';
 
@@ -261,6 +263,11 @@ function escape(value: string): string {
 	return value;
 }
 
+export type SummaryProbe = Pick<
+	ProbeInfo,
+	'width' | 'height' | 'codec' | 'pixelFormat' | 'bitDepth'
+>;
+
 export interface SummaryExport {
 	generatedAt: string;
 	source: {
@@ -282,9 +289,24 @@ export interface SummaryExport {
 		model?: string;
 		warnings?: string[];
 		frames?: number;
+		decodedFrames?: number;
+		threads?: number;
+		timing?: AnalysisTiming;
+		ref?: SummaryProbe;
+		dist?: SummaryProbe;
 		stats?: Record<string, MetricStats>;
 		error?: string;
 	}>;
+}
+
+function summaryProbe(info: ProbeInfo): SummaryProbe {
+	return {
+		width: info.width,
+		height: info.height,
+		codec: info.codec,
+		pixelFormat: info.pixelFormat,
+		bitDepth: info.bitDepth
+	};
 }
 
 export function buildSummaryExport(
@@ -323,6 +345,11 @@ export function buildSummaryExport(
 				model: result?.model,
 				warnings: result?.warnings,
 				frames: result?.frames.length,
+				decodedFrames: result?.decodedFrames,
+				threads: result?.threads,
+				timing: result?.timing,
+				ref: result ? summaryProbe(result.ref) : undefined,
+				dist: result ? summaryProbe(result.dist) : undefined,
 				stats: Object.keys(stats).length ? stats : undefined,
 				error: state?.error
 			};

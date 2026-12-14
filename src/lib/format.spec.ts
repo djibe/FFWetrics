@@ -5,6 +5,7 @@ import {
 	formatBytes,
 	formatDuration,
 	formatMetricValue,
+	formatMilliseconds,
 	formatResolution,
 	pct,
 	truncateMiddle
@@ -33,6 +34,19 @@ describe('formatMetricValue', () => {
 		expect(formatMetricValue(Number.NaN)).toBe('—');
 		expect(formatMetricValue(92.3456, 2)).toBe('92.35');
 		expect(formatMetricValue(0.98765, 4)).toBe('0.9877');
+	});
+});
+
+describe('formatMilliseconds', () => {
+	it('switches units from milliseconds to seconds to duration', () => {
+		expect(formatMilliseconds(Number.NaN)).toBe('—');
+		expect(formatMilliseconds(-1)).toBe('—');
+		expect(formatMilliseconds(4.25)).toBe('4.3 ms');
+		expect(formatMilliseconds(42.4)).toBe('42 ms');
+		expect(formatMilliseconds(999)).toBe('999 ms');
+		expect(formatMilliseconds(1250)).toBe('1.25 s');
+		expect(formatMilliseconds(12_500)).toBe('12.5 s');
+		expect(formatMilliseconds(65_000)).toBe('1:05');
 	});
 });
 

@@ -19,6 +19,7 @@
 			class="option"
 			class:active={metrics[metric.key]}
 			{disabled}
+			data-metric={metric.key}
 			style={`--metric-color: ${metric.color}`}
 			onclick={() => ontoggle(metric.key)}
 			aria-pressed={metrics[metric.key]}

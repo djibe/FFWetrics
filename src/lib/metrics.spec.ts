@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	buildChartSeries,
+	buildSummaryExport,
 	computeStats,
 	percentile,
 	selectedMetrics,
@@ -8,7 +9,7 @@ import {
 	toCsv,
 	worstFrame
 } from './metrics';
-import type { AnalysisResult, FrameMetric, MediaItem, RunState } from './types';
+import type { AnalysisResult, AnalysisTiming, FrameMetric, MediaItem, RunState } from './types';
 
 const frames: FrameMetric[] = [
 	{ i: 0, t: 0, vmaf: 90, psnr: 40, ssim: 0.98 },
@@ -119,6 +120,69 @@ describe('selectedMetrics', () => {
 	it('returns only enabled metric keys in canonical order', () => {
 		expect(selectedMetrics({ vmaf: false, psnr: true, ssim: true })).toEqual(['psnr', 'ssim']);
 		expect(selectedMetrics({ vmaf: true, psnr: false, ssim: false })).toEqual(['vmaf']);
+	});
+});
+
+describe('buildSummaryExport', () => {
+	const timing: AnalysisTiming = {
+		totalMs: 1000,
+		probeMs: 10,
+		openMs: 20,
+		setupMs: 30,
+		decodeRefMs: 200,
+		decodeDistMs: 250,
+		scaleMs: 40,
+		fetchWaitMs: 300,
+		enqueueMs: 5,
+		flushMs: 100,
+		scoreMs: 2,
+		jsonMs: 3,
+		heapPeakBytes: 734_003_200
+	};
+
+	it('includes settings, probe metadata and stage timings', () => {
+		const source = media('ref', 'source.mp4');
+		const items = [media('a', 'encoded.mp4')];
+		const runs: Record<string, RunState> = {
+			a: { status: 'done', progress: 1, result: result({ timing }) }
+		};
+
+		const summary = buildSummaryExport(source, items, runs, {
+			start: 0,
+			end: 10,
+			frameStep: 2,
+			metrics: ['vmaf']
+		});
+
+		expect(summary.settings.frameStep).toBe(2);
+		expect(summary.settings.metrics).toEqual(['vmaf']);
+		expect(summary.runs[0]).toMatchObject({
+			name: 'encoded.mp4',
+			status: 'done',
+			model: 'vmaf_v0.6.1',
+			frames: 4,
+			decodedFrames: 4,
+			threads: 4,
+			timing
+		});
+		expect(summary.runs[0].ref).toEqual({
+			width: 1920,
+			height: 1080,
+			codec: 'h264',
+			pixelFormat: 'yuv420p',
+			bitDepth: 8
+		});
+		expect(summary.runs[0].dist?.width).toBe(1280);
+	});
+
+	it('leaves diagnostics undefined for unfinished runs', () => {
+		const summary = buildSummaryExport(media('ref'), [media('a')], {
+			a: { status: 'running', progress: 0.5 }
+		}, { start: 0, end: 10, frameStep: 1, metrics: ['vmaf'] });
+
+		expect(summary.runs[0].timing).toBeUndefined();
+		expect(summary.runs[0].ref).toBeUndefined();
+		expect(summary.runs[0]).toMatchObject({ status: 'running', name: 'a.mp4' });
 	});
 });
 

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 const media = path.resolve('test-media');
@@ -164,6 +165,14 @@ test('analyses a sample encode end to end', async ({ page }) => {
 	expect(means[1]).toBeGreaterThan(20);
 	expect(means[2]).toBeGreaterThan(0.5);
 
+	// Diagnostics report the core's stage timings for the focused run.
+	const diagnostics = page.locator('details.diagnostics');
+	await expect(diagnostics).toBeVisible();
+	await diagnostics.locator('summary').click();
+	await expect(diagnostics).toContainText('Decode reference');
+	await expect(diagnostics).toContainText('Wait for VMAF pool');
+	await expect(diagnostics).toContainText('threads');
+
 	// Frame inspector: plain-wheel zoom is shared by both panes, drag pans, and
 	// double-click returns to fit.
 	const stage = page.locator('.preview .stage');
@@ -219,7 +228,15 @@ test('analyses a sample encode end to end', async ({ page }) => {
 
 	const json = page.waitForEvent('download');
 	await page.getByRole('button', { name: /summary json/i }).click();
-	expect((await json).suggestedFilename()).toMatch(/\.json$/);
+	const summaryDownload = await json;
+	expect(summaryDownload.suggestedFilename()).toMatch(/\.json$/);
+	const summaryPath = await summaryDownload.path();
+	expect(summaryPath).not.toBeNull();
+	if (!summaryPath) throw new Error('summary download has no local path');
+	const summary = JSON.parse(await readFile(summaryPath, 'utf8')) as {
+		runs: Array<{ timing?: { totalMs: number } }>;
+	};
+	expect(summary.runs[0]?.timing?.totalMs).toBeGreaterThan(0);
 
 	await page.screenshot({ path: 'test-results/smoke.png', fullPage: true });
 });

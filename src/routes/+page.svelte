@@ -116,7 +116,7 @@
 		const summary = buildSummaryExport(app.source, app.encoded, app.runs, {
 			start: app.start,
 			end: app.end,
-			frameStep: 1,
+			frameStep: app.frameStep,
 			metrics: app.selectedMetricKeys
 		});
 		downloadText(

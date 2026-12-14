@@ -24,6 +24,27 @@ export interface FrameMetric {
 	ssim: number | null;
 }
 
+/**
+ * Per-run stage breakdown reported by the WASM core. All durations are
+ * milliseconds; `fetchWaitMs` is time the decoder spent blocked on libvmaf's
+ * preallocated picture pool (i.e. waiting for feature extraction).
+ */
+export interface AnalysisTiming {
+	totalMs: number;
+	probeMs: number;
+	openMs: number;
+	setupMs: number;
+	decodeRefMs: number;
+	decodeDistMs: number;
+	scaleMs: number;
+	fetchWaitMs: number;
+	enqueueMs: number;
+	flushMs: number;
+	scoreMs: number;
+	jsonMs: number;
+	heapPeakBytes: number;
+}
+
 export interface AnalysisResult {
 	ok: true;
 	ref: ProbeInfo;
@@ -35,6 +56,8 @@ export interface AnalysisResult {
 	threads: number;
 	/** WASM heap size in bytes after the run (diagnostics). */
 	heapBytes?: number;
+	/** Stage timings for the run (diagnostics). */
+	timing?: AnalysisTiming;
 	decodedFrames: number;
 	frames: FrameMetric[];
 	warnings: string[];
