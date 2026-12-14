@@ -4,6 +4,7 @@
 	import {
 		formatBytes,
 		formatFps,
+		formatFrameInterval,
 		formatInt,
 		formatMetricValue,
 		formatMilliseconds,
@@ -103,7 +104,12 @@
 	<header class="head">
 		<div>
 			<h2>Results</h2>
-			<p>{completed.length} of {runs.length} encoded videos scored</p>
+			<p>
+				{completed.length} of {runs.length} encoded videos scored
+				{#if focusedResult && focusedResult.frameStep > 1}
+					· {formatFrameInterval(focusedResult.frameStep)}
+				{/if}
+			</p>
 		</div>
 		<div class="actions">
 			<button type="button" onclick={onexportcsv} disabled={completed.length === 0}>
@@ -208,6 +214,7 @@
 					<div class="diag-meta">
 						<span class="diag-file" title={diag.entry.item.name}>{fileName(diag.entry.item)}</span>
 						<span class="mono">{diag.result.threads} threads</span>
+						<span class="mono">{formatFrameInterval(diag.result.frameStep)}</span>
 						<span class="mono">heap peak {formatBytes(diag.timing.heapPeakBytes)}</span>
 					</div>
 					<ul class="diag-stages">

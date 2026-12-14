@@ -189,20 +189,26 @@ class AppStore {
 		this.end = this.duration;
 	}
 
-	toggleMetric(key: MetricKey): void {
-		const active = { ...this.metrics };
-		const next = !active[key];
-		const activeCount = selectedMetrics(active).length;
-		if (!next && activeCount <= 1) {
+	setFrameStep(step: number): void {
+		const rounded = Math.round(step);
+		this.frameStep = Number.isFinite(rounded) ? Math.min(30, Math.max(1, rounded)) : 1;
+	}
+
+	setMetrics(selection: MetricsSelection): void {
+		const next = { ...selection };
+		if (selectedMetrics(next).length === 0) {
 			this.error = 'Keep at least one metric selected.';
 			return;
 		}
-		active[key] = next;
-		this.metrics = active;
-		if (!active[this.activeMetric]) {
-			const fallback = METRICS.find((metric) => active[metric.key]);
+		this.metrics = next;
+		if (!next[this.activeMetric]) {
+			const fallback = METRICS.find((metric) => next[metric.key]);
 			if (fallback) this.activeMetric = fallback.key;
 		}
+	}
+
+	toggleMetric(key: MetricKey): void {
+		this.setMetrics({ ...this.metrics, [key]: !this.metrics[key] });
 	}
 
 	focusRun(id: string): void {

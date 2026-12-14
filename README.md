@@ -22,8 +22,13 @@ uploads, no backend, no analytics.
   presentation timestamp.
 - **VMAF, PSNR and SSIM** — choose any combination. VMAF uses the built-in
   `vmaf_v0.6.1` model and automatically switches to `vmaf_4k_v0.6.1` for 4K sources.
+- **Fast modes** — a VMAF-only preset and frame sampling (score every 2nd–5th frame) speed up
+  quick iterations. Sampling is flagged because libvmaf's motion term expects consecutive
+  frames, and even intervals can be less accurate.
 - **Per-frame results** — interactive chart with zoom, a zoomable frame inspector that seeks
   the source and encode together, and summary statistics (mean/min/max/percentiles).
+- **Run details** — expand the results panel to see decode, VMAF-wait and flush timings plus
+  peak heap for the focused encode.
 - **Export** — per-frame CSV and a JSON summary.
 - **Automatic normalisation** — encodes are scaled to the source resolution and converted to
   8-bit YUV 4:2:0. FPS, duration, resolution and colour-range mismatches are reported as notices.
@@ -75,6 +80,16 @@ There is also a full end-to-end smoke run that generates nothing but uses the cl
 pnpm build && pnpm preview   # in one terminal
 node scripts/smoke.mjs       # in another
 ```
+
+For per-stage timings, use the benchmark script against the same preview build:
+
+```bash
+pnpm bench
+node scripts/bench.mjs --pair test-media/source-1080-long.mp4 test-media/encoded-1080-long.mp4 \
+  --metrics vmaf --duration 5 --repeat 3
+```
+
+It reports medians for decode, scale, VMAF wait, flush and scoring, plus threads and peak heap.
 
 ## How it works
 

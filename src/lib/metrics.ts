@@ -290,6 +290,7 @@ export interface SummaryExport {
 		warnings?: string[];
 		frames?: number;
 		decodedFrames?: number;
+		frameStep?: number;
 		threads?: number;
 		timing?: AnalysisTiming;
 		ref?: SummaryProbe;
@@ -346,6 +347,7 @@ export function buildSummaryExport(
 				warnings: result?.warnings,
 				frames: result?.frames.length,
 				decodedFrames: result?.decodedFrames,
+				frameStep: result?.frameStep,
 				threads: result?.threads,
 				timing: result?.timing,
 				ref: result ? summaryProbe(result.ref) : undefined,

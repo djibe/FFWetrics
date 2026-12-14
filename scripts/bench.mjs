@@ -14,6 +14,7 @@
  *   --pair <source> <encoded>   default: test-media/source.mp4 + encoded.mp4
  *   --metrics vmaf|all          default: vmaf
  *   --duration <seconds>        default: 5 (0 = full clip)
+ *   --step <n>                  frame sampling interval, default 1
  *   --repeat <count>            timed repeats, default 3 (plus one warm-up)
  *   --json <path>               write raw results as JSON
  *   --url <base>                default: http://localhost:4173
@@ -41,6 +42,7 @@ const pair =
 		: [path.join(media, 'source.mp4'), path.join(media, 'encoded.mp4')];
 const metricsMode = option('metrics', 'vmaf') === 'all' ? 'all' : 'vmaf';
 const duration = Number(option('duration', '5'));
+const frameStep = Math.max(1, Number(option('step', '1')) || 1);
 const repeat = Math.max(1, Number(option('repeat', '3')) || 3);
 const jsonPath = option('json', '');
 const base = option('url', process.env.BASE_URL ?? 'http://localhost:4173');
@@ -153,6 +155,10 @@ try {
 		await page.locator('#trim-end').fill(duration.toFixed(2));
 	}
 
+	if (frameStep !== 1) {
+		await page.locator('#frame-step').selectOption(String(frameStep));
+	}
+
 	for (const key of ['vmaf', 'psnr', 'ssim']) {
 		const button = page.locator(`[data-metric="${key}"]`);
 		const pressed = (await button.getAttribute('aria-pressed')) === 'true';
@@ -165,7 +171,10 @@ try {
 
 	console.log('FFWetrics bench');
 	console.log(`  pair:    ${pair[0]} -> ${pair[1]}`);
-	console.log(`  metrics: ${metricsMode}, duration: ${duration > 0 ? `${duration}s` : 'full'}`);
+	console.log(
+		`  metrics: ${metricsMode}, duration: ${duration > 0 ? `${duration}s` : 'full'}, ` +
+			`sampling: ${frameStep === 1 ? 'every frame' : `1/${frameStep}`}`
+	);
 	console.log(`  repeats: ${repeat} (+1 warm-up)`);
 	console.log(`  browser: ${userAgent}`);
 	console.log(`  cores:   ${hardwareConcurrency}`);
@@ -177,10 +186,12 @@ try {
 	for (let index = 0; index < repeat; index++) {
 		const run = await runOnce(page);
 		const timing = run.timing;
-		const frames = run.decodedFrames ?? run.frames ?? 0;
+		const decodedFrames = run.decodedFrames ?? run.frames ?? 0;
+		const scoredFrames = run.frames ?? decodedFrames;
 		const row = {
 			run: index + 1,
-			frames,
+			frames: decodedFrames,
+			scoredFrames,
 			threads: run.threads,
 			ref: run.ref,
 			dist: run.dist,
@@ -193,12 +204,13 @@ try {
 			flushMs: timing.flushMs,
 			scoreMs: timing.scoreMs + timing.jsonMs,
 			heapPeakBytes: timing.heapPeakBytes,
-			fps: timing.totalMs > 0 ? (frames / timing.totalMs) * 1000 : 0,
+			fps: timing.totalMs > 0 ? (decodedFrames / timing.totalMs) * 1000 : 0,
 			timing
 		};
 		rows.push(row);
+		const sampled = row.frameStep > 1 ? ` / ${row.scoredFrames} scored` : '';
 		console.log(
-			`  run ${row.run}: ${frames} frames · ${fmtMs(row.totalMs)} · ` +
+			`  run ${row.run}: ${row.frames} decoded${sampled} · ${fmtMs(row.totalMs)} · ` +
 				`decode ${fmtMs(row.decodeMs)} · wait ${fmtMs(row.waitMs)} · ` +
 				`flush ${fmtMs(row.flushMs)} · ${row.fps.toFixed(1)} fps`
 		);
@@ -207,6 +219,7 @@ try {
 	const timed = rows.map((row) => row.timing);
 	const summaryRow = {
 		frames: median(rows.map((row) => row.frames)),
+		scoredFrames: median(rows.map((row) => row.scoredFrames)),
 		threads: rows[0]?.threads,
 		totalMs: median(timed.map((timing) => timing.totalMs)),
 		decodeMs: median(timed.map((timing) => timing.decodeRefMs + timing.decodeDistMs)),
@@ -226,7 +239,9 @@ try {
 	console.log(`  wait:   ${fmtMs(summaryRow.waitMs)}`);
 	console.log(`  flush:  ${fmtMs(summaryRow.flushMs)}`);
 	console.log(`  score:  ${fmtMs(summaryRow.scoreMs)}`);
-	console.log(`  fps:    ${summaryFps.toFixed(1)} (${summaryRow.frames} frames)`);
+	const sampledText =
+		(rows[0]?.frameStep ?? 1) > 1 ? `, ${summaryRow.scoredFrames} scored` : '';
+	console.log(`  fps:    ${summaryFps.toFixed(1)} (${summaryRow.frames} decoded${sampledText})`);
 	console.log(`  threads: ${summaryRow.threads}`);
 	console.log(`  heap:   ${(summaryRow.heapPeakBytes / 1048576).toFixed(0)} MiB peak`);
 
@@ -238,6 +253,7 @@ try {
 					pair,
 					metrics: metricsMode,
 					duration,
+					frameStep,
 					userAgent,
 					hardwareConcurrency,
 					runs: rows,

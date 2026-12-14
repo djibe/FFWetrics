@@ -4,6 +4,7 @@ import {
 	formatBitrate,
 	formatBytes,
 	formatDuration,
+	formatFrameInterval,
 	formatMetricValue,
 	formatMilliseconds,
 	formatResolution,
@@ -47,6 +48,17 @@ describe('formatMilliseconds', () => {
 		expect(formatMilliseconds(1250)).toBe('1.25 s');
 		expect(formatMilliseconds(12_500)).toBe('12.5 s');
 		expect(formatMilliseconds(65_000)).toBe('1:05');
+	});
+});
+
+describe('formatFrameInterval', () => {
+	it('labels sampling intervals with ordinals', () => {
+		expect(formatFrameInterval(1)).toBe('every frame');
+		expect(formatFrameInterval(2)).toBe('every 2nd frame');
+		expect(formatFrameInterval(3)).toBe('every 3rd frame');
+		expect(formatFrameInterval(4)).toBe('every 4th frame');
+		expect(formatFrameInterval(11)).toBe('every 11th frame');
+		expect(formatFrameInterval(21)).toBe('every 21st frame');
 	});
 });
 

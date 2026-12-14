@@ -162,6 +162,7 @@ describe('buildSummaryExport', () => {
 			model: 'vmaf_v0.6.1',
 			frames: 4,
 			decodedFrames: 4,
+			frameStep: 1,
 			threads: 4,
 			timing
 		});

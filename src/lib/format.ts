@@ -58,6 +58,25 @@ export function formatMilliseconds(ms: number): string {
 	return formatDuration(ms / 1000);
 }
 
+/** "every frame" / "every 3rd frame", used by the sampling control and results. */
+export function formatFrameInterval(step: number): string {
+	if (!Number.isFinite(step) || step <= 1) return 'every frame';
+	const value = Math.round(step);
+	const mod100 = value % 100;
+	const mod10 = value % 10;
+	const suffix =
+		mod100 >= 11 && mod100 <= 13
+			? 'th'
+			: mod10 === 1
+				? 'st'
+				: mod10 === 2
+					? 'nd'
+					: mod10 === 3
+						? 'rd'
+						: 'th';
+	return `every ${value}${suffix} frame`;
+}
+
 export function formatInt(value: number): string {
 	if (!Number.isFinite(value)) return '—';
 	return new Intl.NumberFormat('en-US').format(Math.round(value));

@@ -84,7 +84,12 @@ declare global {
 	}
 }
 
-async function analyse(page: Page, encoded: string, source = 'source.mp4'): Promise<void> {
+async function analyse(
+	page: Page,
+	encoded: string,
+	source = 'source.mp4',
+	frameStep = 1
+): Promise<void> {
 	// The core reports the WASM heap size in every result. Record it so tests
 	// can assert that memory stays bounded instead of growing per frame.
 	await page.addInitScript(() => {
@@ -121,6 +126,10 @@ async function analyse(page: Page, encoded: string, source = 'source.mp4'): Prom
 			timeout: 60_000
 		})
 		.toBeGreaterThan(0);
+
+	if (frameStep !== 1) {
+		await page.locator('#frame-step').selectOption(String(frameStep));
+	}
 
 	// The only remaining file input is the encoded-video dropzone.
 	await page.locator('input[type=file]').first().setInputFiles(path.join(media, encoded));
@@ -239,6 +248,37 @@ test('analyses a sample encode end to end', async ({ page }) => {
 	expect(summary.runs[0]?.timing?.totalMs).toBeGreaterThan(0);
 
 	await page.screenshot({ path: 'test-results/smoke.png', fullPage: true });
+});
+
+test('samples every Nth frame and reports the interval', async ({ page }) => {
+	test.setTimeout(300_000);
+
+	// source.mp4 has 75 frames; indices 0, 3, … 72 are scored at step 3.
+	await analyse(page, 'encoded.mp4', 'source.mp4', 3);
+
+	await expect(page.locator('.alert')).toHaveCount(0);
+
+	const means = await metricMeans(page);
+	expect(means).toHaveLength(3);
+	for (const value of means) {
+		expect(Number.isFinite(value)).toBe(true);
+	}
+
+	await expect(page.locator('tbody td.frames-col')).toHaveText('25');
+	await expect(page.locator('.results .head p')).toContainText('every 3rd frame');
+});
+
+test('VMAF only preset disables PSNR and SSIM', async ({ page }) => {
+	await page.goto('/');
+
+	await expect(page.locator('[data-metric="vmaf"]')).toHaveAttribute('aria-pressed', 'true');
+	const preset = page.getByRole('button', { name: 'VMAF only' });
+	await preset.click();
+
+	await expect(page.locator('[data-metric="vmaf"]')).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.locator('[data-metric="psnr"]')).toHaveAttribute('aria-pressed', 'false');
+	await expect(page.locator('[data-metric="ssim"]')).toHaveAttribute('aria-pressed', 'false');
+	await expect(preset).toBeDisabled();
 });
 
 test('decodes an AV1 encode with the bundled software decoder', async ({ page }) => {

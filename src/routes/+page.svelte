@@ -17,6 +17,7 @@
 	import MediaCard from '#lib/components/MediaCard.svelte';
 	import MetricPicker from '#lib/components/MetricPicker.svelte';
 	import TrimRange from '#lib/components/TrimRange.svelte';
+	import Sampling from '#lib/components/Sampling.svelte';
 	import MetricChart from '#lib/components/MetricChart.svelte';
 	import FramePreview from '#lib/components/FramePreview.svelte';
 	import ResultsPanel from '#lib/components/ResultsPanel.svelte';
@@ -32,6 +33,7 @@
 	const focused = $derived(app.focusedRun);
 	const focusedFrames = $derived(focused?.run.result?.frames ?? []);
 	const focusedFps = $derived(focused?.run.result?.ref.fps ?? 30);
+	const vmafOnly = $derived(app.metrics.vmaf && !app.metrics.psnr && !app.metrics.ssim);
 	const accent = $derived.by(() => {
 		const index = app.encoded.findIndex((item) => item.id === focused?.item.id);
 		return index >= 0 ? runColor(index) : 'var(--metric-vmaf)';
@@ -215,6 +217,15 @@
 				<div class="block-head">
 					<span class="step">03</span>
 					<h2>Metrics</h2>
+					<button
+						type="button"
+						class="preset"
+						disabled={app.running || vmafOnly}
+						title="Compute VMAF only (faster)"
+						onclick={() => app.setMetrics({ vmaf: true, psnr: false, ssim: false })}
+					>
+						VMAF only
+					</button>
 				</div>
 				<MetricPicker
 					metrics={app.metrics}
@@ -236,6 +247,11 @@
 					disabled={!app.source || app.running}
 					onchange={(start, end) => app.setRange(start, end)}
 					onreset={() => app.resetRange()}
+				/>
+				<Sampling
+					step={app.frameStep}
+					disabled={app.running}
+					onchange={(step) => app.setFrameStep(step)}
 				/>
 			</section>
 
@@ -506,6 +522,30 @@
 		justify-content: center;
 		width: 100%;
 		padding: 8px 10px;
+	}
+
+	.preset {
+		margin-left: auto;
+		padding: 3px 8px;
+		font-size: 0.64rem;
+		font-weight: 600;
+		letter-spacing: 0.02em;
+		color: var(--text-muted);
+		background: transparent;
+		border: 1px solid var(--border);
+		border-radius: 999px;
+		transition:
+			color 120ms ease,
+			border-color 120ms ease;
+	}
+
+	.preset:hover:not(:disabled) {
+		color: var(--accent);
+		border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+	}
+
+	.preset:disabled {
+		opacity: 0.45;
 	}
 
 	.layout {
