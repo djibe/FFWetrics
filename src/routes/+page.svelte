@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import {
 		CircleAlert,
 		ChartColumn,
@@ -27,6 +28,19 @@
 	import { isSupportedBrowser } from '#lib/browser';
 
 	const supportedBrowser = isSupportedBrowser();
+
+	// Start booting the core right away so it is ready before the first file is added.
+	// Wait for the HTML wasm preload first: the worker then reads it from the HTTP cache
+	// instead of racing the preload with a second download.
+	onMount(() => {
+		if (!supportedBrowser) return;
+		const preload = (window as Window & { __ffwCorePreload?: Promise<void> }).__ffwCorePreload;
+		if (!preload) {
+			app.preloadEngine();
+			return;
+		}
+		void preload.then(() => app.preloadEngine());
+	});
 
 	const series = $derived(buildChartSeries(app.encoded, app.runs));
 

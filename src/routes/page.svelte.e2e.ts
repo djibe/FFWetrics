@@ -157,6 +157,19 @@ async function lastHeapMb(page: Page): Promise<number> {
 	return heaps.length ? Math.round(heaps[heaps.length - 1] / 1048576) : 0;
 }
 
+test('preloads the wasm core and boots the engine on page mount', async ({ page }) => {
+	const preload = page.locator('link[rel="preload"][as="fetch"]');
+	await page.goto('/');
+	await expect(preload).toHaveAttribute(
+		'href',
+		/cores\/ffmpeg-9\.0\.3-libvmaf-3\.2\.0\/ffwetrics-core\.wasm$/
+	);
+	// The engine is ready before any file is added.
+	await expect(page.locator('.status')).toHaveAttribute('data-status', 'ready', {
+		timeout: 180_000
+	});
+});
+
 test('analyses a sample encode end to end', async ({ page }) => {
 	test.setTimeout(300_000);
 

@@ -86,6 +86,32 @@
 				]
 			}
 		</script>
+		<link
+			id="ffwetrics-core-preload"
+			rel="preload"
+			href="%sveltekit.assets%/cores/ffmpeg-9.0.3-libvmaf-3.2.0/ffwetrics-core.wasm"
+			as="fetch"
+			type="application/wasm"
+			crossorigin="anonymous"
+		/>
+		<script>
+			// The core worker fetches the same wasm URL. Resolve once the preload
+			// has finished so the worker reads it from the HTTP cache instead of
+			// downloading it a second time in parallel.
+			(function () {
+				var link = document.getElementById('ffwetrics-core-preload');
+				window.__ffwCorePreload = new Promise(function (resolve) {
+					if (!link) return resolve();
+					function done() {
+						link.removeEventListener('load', done);
+						link.removeEventListener('error', done);
+						resolve();
+					}
+					link.addEventListener('load', done);
+					link.addEventListener('error', done);
+				});
+			})();
+		</script>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">

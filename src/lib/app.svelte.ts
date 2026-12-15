@@ -83,6 +83,11 @@ class AppStore {
 		}
 	}
 
+	/** Start booting the WASM core as soon as the page mounts. */
+	preloadEngine(): void {
+		this.ensureEngine();
+	}
+
 	async addSource(files: File[]): Promise<void> {
 		const file = files.find(isVideoFile);
 		if (!file) {

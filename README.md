@@ -107,6 +107,8 @@ It reports medians for decode, scale, VMAF wait, flush and scoring, plus threads
 
 - The worker mounts the two `File` objects through Emscripten's `WORKERFS`, so nothing is
   copied into the WASM heap up front.
+- The HTML preloads `ffwetrics-core.wasm` and the page starts booting the core on mount, so it
+  is normally ready before the first file is dropped.
 - The C++ bridge (`core/src/fw_core.cpp`) decodes both streams, scales frames with
   `libswscale`, and feeds `VmafPicture`s straight to `libvmaf` — no temporary YUV files.
 - Progress is posted from inside the decoding loop; cancellation uses an
