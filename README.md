@@ -114,6 +114,17 @@ It reports medians for decode, scale, VMAF wait, flush and scoring, plus threads
 - Per-frame scores are read after `vmaf_read_pictures` is flushed, which is required when
   libvmaf runs with multiple threads.
 
+### Performance notes
+
+- Most of the wall time in an HD run goes to libvmaf feature extraction rather than decoding.
+  The **VMAF only** preset and **Frame sampling** cut that work directly: in our tests,
+  sampling every 3rd frame roughly halved 1080p H.264 wall time (all frames are still decoded,
+  but only a third are scored; see the motion-term caveat above).
+- VMAF threads scale with CPU cores up to the resolution cap (8 at ≤1080p, 4 at 1440p, 2 at 4K,
+  1 for 4K 10-bit). Pthread stacks are 1 MB so memory stays available for feature buffers.
+- Expand **Run details** below the results table to see where time went (decode, VMAF wait,
+  flush) and the peak heap for the focused encode, or use `pnpm bench` as described above.
+
 ## Deployment (Netlify)
 
 `netlify.toml` sets the build command (`pnpm build`), publishes `build/`, and applies the

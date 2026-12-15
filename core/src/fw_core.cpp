@@ -927,6 +927,9 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
     result << "\"frameStep\":" << frame_step << ",";
     result << "\"threads\":" << n_threads << ",";
     result << "\"heapBytes\":" << emscripten_get_heap_size() << ",";
+    // Per-stage diagnostics (milliseconds). fetchWaitMs is time spent blocked
+    // on libvmaf's preallocated picture pool, i.e. waiting for feature
+    // extraction; large decode*Ms instead points at software decoding.
     result << "\"timing\":{";
     result << "\"totalMs\":" << json_number(total_ms, 2) << ",";
     result << "\"probeMs\":" << json_number(probe_ms, 2) << ",";
