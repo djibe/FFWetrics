@@ -441,9 +441,10 @@ static SwsContext *make_sws(int src_w, int src_h, int src_format, int dst_w, int
 
 // The core's heap can grow to 2 GB (see core/Dockerfile). libvmaf allocates
 // its feature buffers per thread at the source resolution, so peak memory
-// scales with pixel count x thread count. Small inputs keep all threads; 4K
-// runs stay single/dual threaded. Above ~30 MP (8K) no thread count keeps the
-// run inside the heap, so those inputs are rejected instead of aborting.
+// scales with pixel count x thread count. Up to 1080p uses the 8-thread pool,
+// 1440p is capped at 4 and 4K stays single/dual threaded. Above ~30 MP (8K)
+// no thread count keeps the run inside the heap, so those inputs are rejected
+// instead of aborting.
 static constexpr double kMaxMegapixels = 30.0;
 
 static double megapixels(const VideoInfo &info) {
@@ -463,9 +464,7 @@ static int thread_budget(const VideoInfo &ref, const VideoInfo &dist) {
     if (mp > 3.0) {
         return 4;
     }
-    if (mp > 1.0) {
-        return 6;
-    }
+    // 1080p and below: use the full PTHREAD_POOL_SIZE=8 pool.
     return 8;
 }
 

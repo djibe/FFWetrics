@@ -129,8 +129,10 @@ Import shared code through the `#lib/*` alias (e.g. `import { formatBytes } from
 - `lucide-svelte` is deprecated; icons come from `@lucide/svelte` (same icon names).
 - The core is memory-hungry: `INITIAL_MEMORY` 512 MB, growable to 2 GB. libvmaf allocates
   feature buffers per thread at the source resolution, so `fw_core.cpp` caps the VMAF thread
-  count by resolution (8 ≤720p, 6 at 1080p, 4 at 1440p, 2 at 4K, 1 for 4K 10-bit) and refuses
-  inputs above ~30 MP. Keep that budget in mind when changing `ALLOW_MEMORY_GROWTH`,
+  count by resolution (8 at ≤1080p, 4 at 1440p, 2 at 4K, 1 for 4K 10-bit) and refuses
+  inputs above ~30 MP. Pthreads use 1 MB stacks (`DEFAULT_PTHREAD_STACK_SIZE` in
+  `core/Dockerfile`) instead of inheriting the 8 MB main stack, leaving heap for feature
+  buffers. Keep that budget in mind when changing `ALLOW_MEMORY_GROWTH`,
   `MAXIMUM_MEMORY` or the thread policy; an OOM abort kills the worker and the engine has to
   recreate it.
 - `fw_analyze` feeds libvmaf through its preallocated picture pool (`vmaf_preallocate_pictures`

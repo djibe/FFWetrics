@@ -127,7 +127,7 @@ does not need Docker.
 - AV1 is decoded in software by dav1d, which has no SIMD assembly in WebAssembly, so it is
   noticeably slower than H.264/HEVC decoding at the same resolution (4K AV1 is the slowest case).
 - The WASM heap starts at 512 MB and can grow to 2 GB. VMAF threads are capped by resolution
-  (8 at ≤720p, 6 at 1080p, 4 at 1440p, 2 at 4K and 1 for 4K 10-bit), so 4K runs are supported
+  (8 at ≤1080p, 4 at 1440p, 2 at 4K and 1 for 4K 10-bit), so 4K runs are supported
   but slower; inputs above ~30 MP (8K) are refused instead of aborting. Peak memory depends on
   resolution and thread count, not clip length: decoded frames are throttled through a bounded
   picture pool before they reach libvmaf.

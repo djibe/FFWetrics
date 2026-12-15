@@ -330,8 +330,11 @@ test('keeps the 1080p heap flat over a long encode', async ({ page }) => {
 	// enqueues. Without the picture-pool backpressure in fw_core.cpp every
 	// decoded frame parks two full-size YUV pictures (~6 MB at 1080p) in that
 	// queue, so a long encode grows the heap until allocation fails with
-	// "Could not allocate encoded VMAF picture". 200 frames would exceed
-	// 1 GB; with backpressure only the fixed per-thread footprint remains.
+	// "Could not allocate encoded VMAF picture"; 200 frames would exceed
+	// 1.7 GB. With backpressure only the fixed per-thread footprint remains.
+	// At 1080p the core runs 8 VMAF threads, so with all three metrics the
+	// fixed footprint reaches the 1024 MiB growth step, independent of clip
+	// length and still well under the 2 GB cap.
 	await analyse(page, 'encoded-1080-long.mp4', 'source-1080-long.mp4');
 
 	await expect(page.locator('.alert')).toHaveCount(0);
@@ -342,7 +345,7 @@ test('keeps the 1080p heap flat over a long encode', async ({ page }) => {
 		expect(Number.isFinite(value)).toBe(true);
 	}
 
-	expect(await lastHeapMb(page)).toBeLessThan(1024);
+	expect(await lastHeapMb(page)).toBeLessThanOrEqual(1024);
 	// Sanity-check the capture itself: the core starts with a 512 MB heap.
 	expect(await lastHeapMb(page)).toBeGreaterThanOrEqual(512);
 });

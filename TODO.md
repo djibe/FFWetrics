@@ -1,5 +1,7 @@
 List of TODOs:
 
+- Encoded video, counts 0 frames every time
+- PSNR, SSIM: coût mineur en 1080p+
 - at 1080p, 85–90 % of the run is waiting for libvmaf feature extraction
 - Split the UI in 3 sections: Read, Encode (disabled section) and Measure
   - The Measure section is the actual evaluation component.

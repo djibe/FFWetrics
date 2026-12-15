@@ -134,6 +134,9 @@ RUN cd ffmpeg \
 # ---------------------------------------------------------------------------
 COPY src /build/src
 
+# Emscripten sizes each pthread stack from STACK_SIZE unless
+# DEFAULT_PTHREAD_STACK_SIZE is set. libvmaf's feature-extractor workers need
+# far less than 8 MB; 1 MB per thread keeps heap headroom for feature buffers.
 RUN mkdir -p /out \
     && em++ \
       -O3 \
@@ -164,6 +167,7 @@ RUN mkdir -p /out \
       -sPTHREAD_POOL_SIZE=8 \
       -sPTHREAD_POOL_SIZE_STRICT=0 \
       -sSTACK_SIZE=8388608 \
+      -sDEFAULT_PTHREAD_STACK_SIZE=1048576 \
       -sWASM_BIGINT=1 \
       -sFORCE_FILESYSTEM=1 \
       -sASSERTIONS=0 \
