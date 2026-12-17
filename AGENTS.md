@@ -43,6 +43,22 @@ pnpm build && pnpm preview    # terminal 1
 node scripts/smoke.mjs        # terminal 2 (BASE_URL overrides http://localhost:4173)
 ```
 
+Performance measurement (Lighthouse runs against the preview build; no internet is
+required for Lighthouse itself):
+
+```bash
+pnpm build && pnpm preview    # terminal 1
+pnpm perf                     # mobile preset, writes .lighthouse/mobile.json
+pnpm perf:desktop             # desktop preset, writes .lighthouse/desktop.json
+```
+
+- Run 3–5 times and compare medians; single runs vary by several points.
+- Keep conditions consistent: same network state (the Google Fonts request fails offline
+  and falls back to the local fallback font), cold browser profile per run.
+- Reports go to the git-ignored `.lighthouse/` directory. `scripts/perf.mjs` uses
+  `CHROME_PATH` when set, otherwise Playwright's bundled Chromium (the system Chrome can be
+  newer than Lighthouse supports and fail tracing with `NO_NAVSTART`).
+
 Only rebuild the core when changing `core/`; the prebuilt artifacts are committed so normal
 development and Netlify deploys do not need Docker.
 
@@ -70,6 +86,7 @@ core/
 static/cores/ffmpeg-9.0.3-libvmaf-3.2.0/
                           committed ffwetrics-core.mjs + .wasm (do not hand-edit)
 scripts/smoke.mjs         full browser smoke run against a preview build
+scripts/perf.mjs          Lighthouse performance run against a preview build (.lighthouse/)
 test-media/               small clips used by smoke/e2e
 ```
 

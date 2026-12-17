@@ -29,16 +29,19 @@
 		"test:e2e": "playwright install && playwright test",
 		"bench": "node scripts/bench.mjs",
 		"core:build": "docker buildx build --target artifacts --output type=local,dest=static/cores/ffmpeg-9.0.3-libvmaf-3.2.0 -f core/Dockerfile core",
-		"seo:assets": "node scripts/gen-seo-assets.mjs"
+		"seo:assets": "node scripts/gen-seo-assets.mjs",
+		"perf": "node scripts/perf.mjs",
+		"perf:desktop": "node scripts/perf.mjs --desktop"
 	},
 	"devDependencies": {
-		"@playwright/test": "^1.65.2",
 		"@fontsource-variable/inter": "^5.3.1",
+		"@playwright/test": "^1.65.2",
 		"@sveltejs/adapter-static": "^4.0.1",
 		"@sveltejs/kit": "^3.5.2",
 		"@sveltejs/vite-plugin-svelte": "^7.3.3",
 		"@tailwindcss/vite": "^4.3.5",
 		"@types/node": "^26.6.11",
+		"lighthouse": "^13.8.0",
 		"svelte": "^5.60.2",
 		"svelte-check": "^4.7.9",
 		"tailwindcss": "^4.3.5",
