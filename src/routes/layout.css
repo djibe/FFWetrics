@@ -1,8 +1,19 @@
 @import 'tailwindcss';
 
 @theme {
-	--font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-	--font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+	--font-sans: 'Inter', 'Inter Fallback', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+	--font-mono: ui-monospace, 'SFMono-Regular', Menlo, monospace;
+}
+
+/* Metric-matched fallback for Inter (Arial metrics) to limit layout shift
+   when the Google Fonts stylesheet swaps in the web font. */
+@font-face {
+	font-family: 'Inter Fallback';
+	src: local('Arial');
+	ascent-override: 90.49%;
+	descent-override: 22.43%;
+	line-gap-override: 0%;
+	size-adjust: 107.64%;
 }
 
 /* Theme tokens. `<html data-theme>` is set before first paint by the inline

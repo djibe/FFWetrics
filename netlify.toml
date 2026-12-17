@@ -21,3 +21,9 @@
   for = "/cores/*"
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
+
+# Vite fingerprints every file under _app/immutable.
+[[headers]]
+  for = "/_app/immutable/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"

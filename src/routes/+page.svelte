@@ -19,27 +19,56 @@
 	import MetricPicker from '#lib/components/MetricPicker.svelte';
 	import TrimRange from '#lib/components/TrimRange.svelte';
 	import Sampling from '#lib/components/Sampling.svelte';
-	import MetricChart from '#lib/components/MetricChart.svelte';
-	import FramePreview from '#lib/components/FramePreview.svelte';
-	import ResultsPanel from '#lib/components/ResultsPanel.svelte';
+	import { loadFramePreview, loadMetricChart, loadResultsPanel, prefetchResultChunks } from '#lib/lazy';
 	import EngineStatus from '#lib/components/EngineStatus.svelte';
 	import BrowserNotice from '#lib/components/BrowserNotice.svelte';
 	import ThemeToggle from '#lib/components/ThemeToggle.svelte';
 	import { isSupportedBrowser } from '#lib/browser';
 
-	const supportedBrowser = isSupportedBrowser();
+	// Assume support during SSR/prerender and hydration; corrected after mount so
+	// the server and client markup agree.
+	let supportedBrowser = $state(true);
 
-	// Start booting the core right away so it is ready before the first file is added.
-	// Wait for the HTML wasm preload first: the worker then reads it from the HTTP cache
-	// instead of racing the preload with a second download.
+	// Boot the WASM core only after first paint (load + idle), or as soon as the
+	// user interacts with the page, so its 7 MB download never competes with the
+	// critical CSS/JS/font on initial load.
 	onMount(() => {
+		supportedBrowser = isSupportedBrowser();
 		if (!supportedBrowser) return;
-		const preload = (window as Window & { __ffwCorePreload?: Promise<void> }).__ffwCorePreload;
-		if (!preload) {
+
+		let booted = false;
+		const boot = () => {
+			if (booted) return;
+			booted = true;
+			remove();
 			app.preloadEngine();
-			return;
+		};
+		const schedule = () => {
+			if (typeof window.requestIdleCallback === 'function') {
+				window.requestIdleCallback(boot, { timeout: 2000 });
+			} else {
+				setTimeout(boot, 200);
+			}
+		};
+		const remove = () => {
+			window.removeEventListener('pointerenter', boot, true);
+			window.removeEventListener('dragover', boot, true);
+			window.removeEventListener('keydown', boot, true);
+			window.removeEventListener('focusin', boot, true);
+			window.removeEventListener('load', schedule);
+		};
+
+		window.addEventListener('pointerenter', boot, true);
+		window.addEventListener('dragover', boot, true);
+		window.addEventListener('keydown', boot, true);
+		window.addEventListener('focusin', boot, true);
+		if (document.readyState === 'complete') {
+			schedule();
+		} else {
+			window.addEventListener('load', schedule);
 		}
-		void preload.then(() => app.preloadEngine());
+
+		return remove;
 	});
 
 	const series = $derived(buildChartSeries(app.encoded, app.runs));
@@ -285,7 +314,15 @@
 						Cancel
 					</button>
 				{:else}
-					<button type="button" class="primary" disabled={!app.canRun} onclick={() => app.runAll()}>
+					<button
+						type="button"
+						class="primary"
+						disabled={!app.canRun}
+						onclick={() => {
+							prefetchResultChunks();
+							app.runAll();
+						}}
+					>
 						<Play size={15} fill="currentColor" />
 						Run comparison
 					</button>
@@ -363,14 +400,18 @@
 						{/each}
 					</div>
 
-					<MetricChart
-						series={series}
-						metric={app.activeMetric}
-						height={320}
-						onhover={(index) => {
-							if (index !== null) app.cursorIndex = index;
-						}}
-					/>
+					{#await loadMetricChart()}
+						<div class="chart-skeleton" aria-hidden="true"></div>
+					{:then { default: MetricChart }}
+						<MetricChart
+							{series}
+							metric={app.activeMetric}
+							height={320}
+							onhover={(index) => {
+								if (index !== null) app.cursorIndex = index;
+							}}
+						/>
+					{/await}
 
 					<footer class="chart-foot">
 						<span>Drag to zoom · double-click to reset</span>
@@ -389,30 +430,34 @@
 							</div>
 							<span class="panel-sub" title={focused.item.name}>{focused.item.name}</span>
 						</header>
-						<FramePreview
-							sourceUrl={app.source.url}
-							sourceName={app.source.name}
-							encodedUrl={focused.item.url}
-							encodedName={focused.item.name}
-							{accent}
-							frame={currentFrame}
-							time={cursorTime}
-							fps={focusedFps}
-							metrics={app.selectedMetricKeys}
-							onseek={seekTo}
-						/>
+						{#await loadFramePreview() then { default: FramePreview }}
+							<FramePreview
+								sourceUrl={app.source.url}
+								sourceName={app.source.name}
+								encodedUrl={focused.item.url}
+								encodedName={focused.item.name}
+								{accent}
+								frame={currentFrame}
+								time={cursorTime}
+								fps={focusedFps}
+								metrics={app.selectedMetricKeys}
+								onseek={seekTo}
+							/>
+						{/await}
 					</section>
 				{/if}
 
 				<section class="panel results-panel">
-					<ResultsPanel
-						runs={app.encoded.map((item) => ({ item, run: app.runs[item.id] }))}
-						metrics={app.availableMetrics}
-						focusedId={focused?.item.id ?? null}
-						onfocus={(id) => app.focusRun(id)}
-						onexportcsv={exportCsv}
-						onexportsummary={exportSummary}
-					/>
+					{#await loadResultsPanel() then { default: ResultsPanel }}
+						<ResultsPanel
+							runs={app.encoded.map((item) => ({ item, run: app.runs[item.id] }))}
+							metrics={app.availableMetrics}
+							focusedId={focused?.item.id ?? null}
+							onfocus={(id) => app.focusRun(id)}
+							onexportcsv={exportCsv}
+							onexportsummary={exportSummary}
+						/>
+					{/await}
 				</section>
 			{:else}
 				<section class="panel hero">
@@ -776,6 +821,12 @@
 	.preview-panel,
 	.results-panel {
 		padding: 16px;
+	}
+
+	.chart-skeleton {
+		height: 320px;
+		border-radius: var(--radius-sm);
+		background: linear-gradient(180deg, var(--panel-2), var(--panel));
 	}
 
 	.chart-head {

@@ -58,6 +58,13 @@
 		<meta name="twitter:image" content="https://ffwetrics.netlify.app/og-image.png" />
 		<meta name="twitter:image:alt" content="FFWetrics per-frame VMAF chart comparing encoded videos" />
 
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+		<link
+			rel="stylesheet"
+			href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap"
+		/>
+
 		<link rel="icon" href="/favicon.ico" sizes="32x32" />
 		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
 		<link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
@@ -86,35 +93,9 @@
 				]
 			}
 		</script>
-		<link
-			id="ffwetrics-core-preload"
-			rel="preload"
-			href="%sveltekit.assets%/cores/ffmpeg-9.0.3-libvmaf-3.2.0/ffwetrics-core.wasm"
-			as="fetch"
-			type="application/wasm"
-			crossorigin="anonymous"
-		/>
-		<script>
-			// The core worker fetches the same wasm URL. Resolve once the preload
-			// has finished so the worker reads it from the HTTP cache instead of
-			// downloading it a second time in parallel.
-			(function () {
-				var link = document.getElementById('ffwetrics-core-preload');
-				window.__ffwCorePreload = new Promise(function (resolve) {
-					if (!link) return resolve();
-					function done() {
-						link.removeEventListener('load', done);
-						link.removeEventListener('error', done);
-						resolve();
-					}
-					link.addEventListener('load', done);
-					link.addEventListener('error', done);
-				});
-			})();
-		</script>
 		%sveltekit.head%
 	</head>
-	<body data-sveltekit-preload-data="hover">
+	<body>
 		<noscript>
 			<h1>FFWetrics — in-browser video quality metrics</h1>
 			<p>

@@ -97,7 +97,7 @@
 						stroke: axisStroke,
 						grid: { stroke: gridStroke, width: 1 },
 						ticks: { stroke: tickStroke, width: 1 },
-						font: '11px Inter Variable, system-ui, sans-serif',
+						font: '11px Inter, system-ui, sans-serif',
 						size: 26,
 						values: (_u, ticks) => ticks.map((tick) => `${Math.round(tick)}`)
 					},
@@ -105,7 +105,7 @@
 						stroke: axisStroke,
 						grid: { stroke: gridStroke, width: 1 },
 						ticks: { stroke: tickStroke, width: 1 },
-						font: '11px Inter Variable, system-ui, sans-serif',
+						font: '11px Inter, system-ui, sans-serif',
 						size: 46
 					}
 				],

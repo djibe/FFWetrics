@@ -1,5 +1,4 @@
 <script lang="ts">
-	import '@fontsource-variable/inter';
 	import './layout.css';
 	import { THEME_BACKGROUNDS } from '#lib/theme';
 	import { theme } from '#lib/theme.svelte';

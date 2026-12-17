@@ -33,6 +33,7 @@
 	},
 	"devDependencies": {
 		"@playwright/test": "^1.65.2",
+		"@fontsource-variable/inter": "^5.3.1",
 		"@sveltejs/adapter-static": "^4.0.1",
 		"@sveltejs/kit": "^3.5.2",
 		"@sveltejs/vite-plugin-svelte": "^7.3.3",
@@ -46,7 +47,6 @@
 		"vitest": "^5.1.2"
 	},
 	"dependencies": {
-		"@fontsource-variable/inter": "^5.3.1",
 		"@lucide/svelte": "^1.89.0",
 		"uplot": "^1.6.32"
 	}
