@@ -42,6 +42,7 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
+		min-width: 0;
 		max-width: 340px;
 		padding: 5px 10px;
 		border-radius: 999px;

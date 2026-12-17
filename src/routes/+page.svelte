@@ -1090,11 +1090,16 @@
 		}
 
 		.topbar {
-			flex-wrap: wrap;
+			flex-wrap: nowrap;
+		}
+
+		.brand {
+			min-width: 0;
 		}
 
 		.topbar-right {
 			margin-left: auto;
+			min-width: 0;
 		}
 
 		.hero {

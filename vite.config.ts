@@ -15,13 +15,19 @@ const isolationHeaders = {
  * netlify.toml; this plugin covers `vite dev` and `vite preview`.
  */
 function crossOriginIsolation(): Plugin {
+	const immutable = /^\/(?:cores|_app\/immutable)\//;
 	const middleware = (
-		_req: unknown,
+		req: { url?: string },
 		res: { setHeader(name: string, value: string): void },
 		next: () => void
 	) => {
 		for (const [name, value] of Object.entries(isolationHeaders)) {
 			res.setHeader(name, value);
+		}
+		// Mirror the production Netlify cache headers so local Lighthouse
+		// audits see the same cache lifetimes.
+		if (req.url && immutable.test(req.url)) {
+			res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
 		}
 		next();
 	};
@@ -44,6 +50,9 @@ export default defineConfig({
 		crossOriginIsolation(),
 		tailwindcss(),
 		sveltekit({
+			// Inline the route CSS into the prerendered HTML so first paint does
+			// not wait on render-blocking stylesheet requests.
+			inlineStyleThreshold: 100000,
 			compilerOptions: {
 				// Force runes mode for the project, except for libraries. Can be removed in svelte 6.
 				runes: ({ filename }) =>

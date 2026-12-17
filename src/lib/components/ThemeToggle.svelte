@@ -31,6 +31,7 @@
 <style>
 	.theme-toggle {
 		display: inline-flex;
+		flex: none;
 		gap: 2px;
 		padding: 3px;
 		border: 1px solid var(--border);
