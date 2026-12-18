@@ -1073,7 +1073,7 @@
 
 	@media (max-width: 1080px) {
 		.layout {
-			grid-template-columns: 1fr;
+			grid-template-columns: minmax(0, 1fr);
 		}
 
 		.sidebar {
@@ -1102,8 +1102,14 @@
 			min-width: 0;
 		}
 
+		/* Phones: surface the empty-state hero above the sidebar. */
+		.content {
+			display: contents;
+		}
+
 		.hero {
 			padding: 28px 20px;
+			order: -1;
 		}
 
 		.hero h2 {
