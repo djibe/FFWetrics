@@ -88,7 +88,8 @@ async function analyse(
 	page: Page,
 	encoded: string,
 	source = 'source.mp4',
-	frameStep = 1
+	frameStep = 1,
+	xpsnr = false
 ): Promise<void> {
 	// The core reports the WASM heap size in every result. Record it so tests
 	// can assert that memory stays bounded instead of growing per frame.
@@ -129,6 +130,10 @@ async function analyse(
 
 	if (frameStep !== 1) {
 		await page.locator('#frame-step').selectOption(String(frameStep));
+	}
+
+	if (xpsnr) {
+		await page.locator('[data-metric="xpsnr"]').click();
 	}
 
 	// The only remaining file input is the encoded-video dropzone.
@@ -263,6 +268,37 @@ test('analyses a sample encode end to end', async ({ page }) => {
 	await page.screenshot({ path: 'test-results/smoke.png', fullPage: true });
 });
 
+test('scores luma XPSNR when enabled and reports the pooled average', async ({ page }) => {
+	test.setTimeout(300_000);
+
+	await analyse(page, 'encoded.mp4', 'source.mp4', 1, true);
+
+	await expect(page.locator('.alert')).toHaveCount(0);
+
+	const means = await metricMeans(page);
+	expect(means).toHaveLength(4);
+	for (const value of means) {
+		expect(Number.isFinite(value)).toBe(true);
+	}
+	// Native FFmpeg xpsnr on these clips: per-frame luma arithmetic mean
+	// 26.6734 dB, sqrt-mean-root pooled average 26.6394 dB.
+	expect(means[3]).toBeCloseTo(26.67, 2);
+
+	const diagnostics = page.locator('details.diagnostics');
+	await diagnostics.locator('summary').click();
+	await expect(diagnostics).toContainText('pooled XPSNR 26.64 dB');
+	await expect(diagnostics).toContainText('Compute XPSNR');
+
+	const csv = page.waitForEvent('download');
+	await page.getByRole('button', { name: /per-frame csv/i }).click();
+	const csvPath = await (await csv).path();
+	expect(csvPath).not.toBeNull();
+	if (!csvPath) throw new Error('CSV download has no local path');
+	const lines = (await readFile(csvPath, 'utf8')).split('\n');
+	expect(lines[0]).toContain('xpsnr');
+	expect(lines[1]).toContain('33.5556');
+});
+
 test('samples every Nth frame and reports the interval', async ({ page }) => {
 	test.setTimeout(300_000);
 
@@ -281,7 +317,7 @@ test('samples every Nth frame and reports the interval', async ({ page }) => {
 	await expect(page.locator('.results .head p')).toContainText('every 3rd frame');
 });
 
-test('VMAF only preset disables PSNR and SSIM', async ({ page }) => {
+test('VMAF only preset disables PSNR, SSIM and XPSNR', async ({ page }) => {
 	await page.goto('/');
 
 	await expect(page.locator('[data-metric="vmaf"]')).toHaveAttribute('aria-pressed', 'true');
@@ -291,6 +327,7 @@ test('VMAF only preset disables PSNR and SSIM', async ({ page }) => {
 	await expect(page.locator('[data-metric="vmaf"]')).toHaveAttribute('aria-pressed', 'true');
 	await expect(page.locator('[data-metric="psnr"]')).toHaveAttribute('aria-pressed', 'false');
 	await expect(page.locator('[data-metric="ssim"]')).toHaveAttribute('aria-pressed', 'false');
+	await expect(page.locator('[data-metric="xpsnr"]')).toHaveAttribute('aria-pressed', 'false');
 	await expect(preset).toBeDisabled();
 });
 

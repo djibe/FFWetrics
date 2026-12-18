@@ -56,6 +56,17 @@ export const METRICS: MetricDefinition[] = [
 		min: 0,
 		max: 1,
 		description: 'Structural similarity index'
+	},
+	{
+		key: 'xpsnr',
+		label: 'XPSNR',
+		shortLabel: 'XPSNR',
+		unit: 'dB',
+		color: 'var(--metric-xpsnr)',
+		digits: 2,
+		min: 0,
+		max: 60,
+		description: 'Extended perceptually weighted PSNR, luma'
 	}
 ];
 
@@ -223,6 +234,7 @@ export function toCsv(source: MediaItem | null, encoded: MediaItem[], runStates:
 			'vmaf',
 			'psnr',
 			'ssim',
+			'xpsnr',
 			'reference',
 			'reference_width',
 			'reference_height',
@@ -244,6 +256,7 @@ export function toCsv(source: MediaItem | null, encoded: MediaItem[], runStates:
 					frame.vmaf ?? '',
 					frame.psnr ?? '',
 					frame.ssim ?? '',
+					frame.xpsnr ?? '',
 					escape(source?.name ?? ''),
 					result.ref.width,
 					result.ref.height,
@@ -292,6 +305,7 @@ export interface SummaryExport {
 		decodedFrames?: number;
 		frameStep?: number;
 		threads?: number;
+		xpsnrAverage?: number | null;
 		timing?: AnalysisTiming;
 		ref?: SummaryProbe;
 		dist?: SummaryProbe;
@@ -349,6 +363,7 @@ export function buildSummaryExport(
 				decodedFrames: result?.decodedFrames,
 				frameStep: result?.frameStep,
 				threads: result?.threads,
+				xpsnrAverage: result?.xpsnrAverage ?? undefined,
 				timing: result?.timing,
 				ref: result ? summaryProbe(result.ref) : undefined,
 				dist: result ? summaryProbe(result.dist) : undefined,

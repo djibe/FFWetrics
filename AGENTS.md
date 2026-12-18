@@ -6,8 +6,8 @@ Guidance for AI coding agents working in this repository.
 
 FFWetrics is a browser-only video quality metrics tool inspired by FFMetrics. A user drops
 one reference video plus any number of encodes, optionally trims the range, and gets per-frame
-**VMAF**, **PSNR** and **SSIM**. Everything runs locally in the browser; there is no backend,
-no upload and no analytics.
+**VMAF**, **PSNR**, **SSIM** and **XPSNR**. Everything runs locally in the browser; there is
+no backend, no upload and no analytics.
 
 - Stack: SvelteKit 3, Svelte 5 (runes), TypeScript (strict), Vite 8, Tailwind CSS 4,
   Vitest, Playwright.
@@ -82,6 +82,7 @@ src/
 core/
   Dockerfile              Emscripten build of FFmpeg + dav1d + libvmaf + bridge
   src/fw_core.cpp         C++ bridge: fw_probe, fw_analyze, fw_set_cancel_ptr
+  src/xpsnr.c / xpsnr.h   XPSNR port of FFmpeg vf_xpsnr (8-bit YUV 4:2:0, LGPL-2.1+)
   emscripten-cross.ini    meson cross file for libvmaf and dav1d
 static/cores/ffmpeg-9.0.3-libvmaf-3.2.0/
                           committed ffwetrics-core.mjs + .wasm (do not hand-edit)
@@ -109,6 +110,14 @@ Import shared code through the `#lib/*` alias (e.g. `import { formatBytes } from
   directly to libvmaf. No temporary YUV files.
 - Encodes are analysed sequentially to keep memory bounded. Per-frame scores are read after
   the libvmaf flush, which is required for multithreaded runs.
+- XPSNR is computed inline in the decode loop right after `sws_scale`, directly from the
+  8-bit Y/U/V planes (no libvmaf extractor exists for it). The per-frame luma score is
+  emitted in `frames[].xpsnr`; the pooled sqrt-mean-root luma average over reported frames
+  is `result.xpsnrAverage`. Its temporal history (two luma frames; `diff1st` below 32 fps,
+  `diff2nd` at >=32 fps per FFmpeg's integer-truncated frame rate) must advance on every
+  decoded frame even when `frameStep` skips reporting, while only reported frames enter the
+  pooled average. `xpsnr_frame` operates on arbitrary strides and clamps edge reads for odd
+  dimensions; keep the constants and weighting rules aligned with FFmpeg 9.0.3 `vf_xpsnr.c`.
 - The pipeline is 8-bit YUV 4:2:0; higher bit depth/HDR input is converted and reported as a
   warning rather than measured natively.
 
@@ -159,6 +168,11 @@ Import shared code through the `#lib/*` alias (e.g. `import { formatBytes } from
   decoded frame is queued as two full-size YUV pictures (~6 MB per 1080p frame) and the heap is
   exhausted mid-clip with "Could not allocate encoded VMAF picture". Do not go back to a plain
   `vmaf_picture_alloc` per frame unless another form of backpressure is added.
+- XPSNR state is allocated only when `do_xpsnr` is set and freed before `fw_analyze` builds
+  the JSON. It holds two 8-bit luma history planes (2 bytes per luma sample) plus per-block
+  SSE/weight arrays; at 4K that is ~17 MB of history, so keep it out of the always-allocated
+  path. The worker and `fw_analyze` signature changed together; never mix a stale core build
+  with the current worker.
 - `core:build` requires Docker Desktop and writes directly to `static/cores/`; expect large
   binary diffs when the core changes.
 

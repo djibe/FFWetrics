@@ -5,8 +5,8 @@ Browser-only video quality metrics, inspired by [FFMetrics](https://github.com/f
 The purpose of this web app is to measure how much details have been preserved during video encoding, without installing executables.
 
 Drop one reference video and any number of encodes, trim the range you care about, and score
-**VMAF**, **PSNR** and **SSIM** frame by frame. Everything runs locally in the browser — no
-uploads, no backend, no analytics.
+**VMAF**, **PSNR**, **SSIM** and **XPSNR** frame by frame. Everything runs locally in the
+browser — no uploads, no backend, no analytics.
 
 ![FFWetrics](test-media/smoke.png)
 
@@ -20,15 +20,19 @@ uploads, no backend, no analytics.
 - **1 source + N encodes** — encodes are analysed sequentially to keep memory bounded.
 - **Trim start/end** — the intro/outro is skipped without re-encoding; frames are paired by
   presentation timestamp.
-- **VMAF, PSNR and SSIM** — choose any combination. VMAF uses the built-in
+- **VMAF, PSNR, SSIM and XPSNR** — choose any combination. VMAF uses the built-in
   `vmaf_v0.6.1` model and automatically switches to `vmaf_4k_v0.6.1` for 4K sources.
+  XPSNR is opt-in (off by default because it adds CPU work): it ports FFmpeg's
+  `vf_xpsnr` perceptual weighting and temporal activity for the 8-bit YUV 4:2:0 pipeline,
+  charts the luma score, and reports the official sqrt-mean-root pooled luma average in
+  **Run details** and the JSON export.
 - **Fast modes** — a VMAF-only preset and frame sampling (score every 2nd–5th frame) speed up
   quick iterations. Sampling is flagged because libvmaf's motion term expects consecutive
   frames, and even intervals can be less accurate.
 - **Per-frame results** — interactive chart with zoom, a zoomable frame inspector that seeks
   the source and encode together, and summary statistics (mean/min/max/percentiles).
-- **Run details** — expand the results panel to see decode, VMAF-wait and flush timings plus
-  peak heap for the focused encode.
+- **Run details** — expand the results panel to see decode, VMAF-wait, XPSNR and flush
+  timings, the pooled XPSNR average, plus peak heap for the focused encode.
 - **Export** — per-frame CSV and a JSON summary.
 - **Automatic normalisation** — encodes are scaled to the source resolution and converted to
   8-bit YUV 4:2:0. FPS, duration, resolution and colour-range mismatches are reported as notices.
@@ -124,8 +128,9 @@ It reports medians for decode, scale, VMAF wait, flush and scoring, plus threads
   but only a third are scored; see the motion-term caveat above).
 - VMAF threads scale with CPU cores up to the resolution cap (8 at ≤1080p, 4 at 1440p, 2 at 4K,
   1 for 4K 10-bit). Pthread stacks are 1 MB so memory stays available for feature buffers.
-- Expand **Run details** below the results table to see where time went (decode, VMAF wait,
-  flush) and the peak heap for the focused encode, or use `pnpm bench` as described above.
+- Expand **Run details** below the results table to see where time went (decode, convert,
+  XPSNR, VMAF wait, flush), the pooled XPSNR average and the peak heap for the focused
+  encode, or use `pnpm bench` as described above.
 
 ## Deployment (Netlify)
 
@@ -146,7 +151,14 @@ does not need Docker.
   picture pool before they reach libvmaf.
 - Frame pairing is by index/time, not by content; fps or duration mismatches produce a notice.
 - VMAF models are the ones built into libvmaf (no external model files).
+- XPSNR is measured on the same 8-bit YUV 4:2:0 frames as the other metrics. The per-frame
+  series, table and CSV show luma (Y) XPSNR; the Run details panel and JSON summary also
+  include the pooled luma average. Upstream `vf_xpsnr` merges reference and distorted frames
+  into one filter stream, while FFWetrics reads the two decoded frames directly; temporal
+  history is still advanced on every decoded frame, including frames skipped by sampling.
 
 ## Licence
 
 Application code is MIT. FFmpeg and libvmaf keep their own licences; see `core/`.
+`core/src/xpsnr.c` is a port of the 8-bit path of FFmpeg 9.0.3's
+`libavfilter/vf_xpsnr.c` and carries its LGPL-2.1-or-later licence and copyright notice.

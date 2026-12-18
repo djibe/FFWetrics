@@ -23,6 +23,7 @@ interface CoreModule {
 		vmaf: boolean,
 		psnr: boolean,
 		ssim: boolean,
+		xpsnr: boolean,
 		model: string,
 		frameStep: number,
 		threads: number
@@ -211,6 +212,7 @@ async function analyze(request: AnalyzeMessage): Promise<void> {
 			request.metrics.vmaf,
 			request.metrics.psnr,
 			request.metrics.ssim,
+			request.metrics.xpsnr,
 			request.model,
 			request.frameStep,
 			threads

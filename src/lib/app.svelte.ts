@@ -3,7 +3,7 @@ import { METRICS, selectedMetrics } from './metrics';
 import { createMediaItem, fileSignature, isVideoFile, lengthWarning } from './media';
 import type { MediaItem, MetricKey, MetricsSelection, RunState } from './types';
 
-const INITIAL_METRICS: MetricsSelection = { vmaf: true, psnr: true, ssim: true };
+const INITIAL_METRICS: MetricsSelection = { vmaf: true, psnr: true, ssim: true, xpsnr: false };
 
 class AppStore {
 	source = $state<MediaItem | null>(null);

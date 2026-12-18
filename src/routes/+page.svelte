@@ -76,7 +76,9 @@
 	const focused = $derived(app.focusedRun);
 	const focusedFrames = $derived(focused?.run.result?.frames ?? []);
 	const focusedFps = $derived(focused?.run.result?.ref.fps ?? 30);
-	const vmafOnly = $derived(app.metrics.vmaf && !app.metrics.psnr && !app.metrics.ssim);
+	const vmafOnly = $derived(
+		app.metrics.vmaf && !app.metrics.psnr && !app.metrics.ssim && !app.metrics.xpsnr
+	);
 	const accent = $derived.by(() => {
 		const index = app.encoded.findIndex((item) => item.id === focused?.item.id);
 		return index >= 0 ? runColor(index) : 'var(--metric-vmaf)';
@@ -265,7 +267,7 @@
 						class="preset"
 						disabled={app.running || vmafOnly}
 						title="Compute VMAF only (faster)"
-						onclick={() => app.setMetrics({ vmaf: true, psnr: false, ssim: false })}
+						onclick={() => app.setMetrics({ vmaf: true, psnr: false, ssim: false, xpsnr: false })}
 					>
 						VMAF only
 					</button>
@@ -467,7 +469,7 @@
 					<h2>See exactly how much quality each encode lost</h2>
 					<p>
 						Drop a reference video and any number of encodes. FFWetrics decodes both locally, aligns
-						them frame by frame and scores VMAF, PSNR and SSIM — no uploads, no server.
+						them frame by frame and scores VMAF, PSNR, SSIM and XPSNR — no uploads, no server.
 					</p>
 					<ul class="hero-points">
 						<li><span>01</span> Trim the intro/outro without re-encoding</li>

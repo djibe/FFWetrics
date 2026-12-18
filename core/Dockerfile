@@ -1,6 +1,7 @@
 # Builds the FFWetrics metrics core:
 #   FFmpeg 9.0.3 (libavformat/libavcodec/libswscale) + libvmaf 3.2.0
-#   + dav1d 1.5.5 (software AV1), compiled to WebAssembly with pthreads.
+#   + dav1d 1.5.5 (software AV1) + the XPSNR bridge, compiled to WebAssembly
+#   with pthreads.
 #
 # Usage (from repo root):
 #   docker build -f core/Dockerfile -t ffwetrics-core core
@@ -146,6 +147,7 @@ RUN mkdir -p /out \
       -I/opt/ffmpeg/include \
       -I/opt/vmaf/include \
       /build/src/fw_core.cpp \
+      /build/src/xpsnr.c \
       /opt/ffmpeg/lib/libavformat.a \
       /opt/ffmpeg/lib/libavcodec.a \
       /opt/ffmpeg/lib/libswscale.a \

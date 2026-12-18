@@ -1,4 +1,4 @@
-export type MetricKey = 'vmaf' | 'psnr' | 'ssim';
+export type MetricKey = 'vmaf' | 'psnr' | 'ssim' | 'xpsnr';
 
 export type MetricsSelection = Record<MetricKey, boolean>;
 
@@ -22,6 +22,7 @@ export interface FrameMetric {
 	vmaf: number | null;
 	psnr: number | null;
 	ssim: number | null;
+	xpsnr: number | null;
 }
 
 /**
@@ -37,6 +38,7 @@ export interface AnalysisTiming {
 	decodeRefMs: number;
 	decodeDistMs: number;
 	scaleMs: number;
+	xpsnrMs: number;
 	fetchWaitMs: number;
 	enqueueMs: number;
 	flushMs: number;
@@ -54,6 +56,12 @@ export interface AnalysisResult {
 	end: number;
 	frameStep: number;
 	threads: number;
+	/**
+	 * Pooled luma XPSNR over the reported frames (FFmpeg's sqrt-mean-root
+	 * pooling, not the arithmetic mean of the per-frame dB values); null when
+	 * XPSNR was not selected.
+	 */
+	xpsnrAverage?: number | null;
 	/** WASM heap size in bytes after the run (diagnostics). */
 	heapBytes?: number;
 	/** Stage timings for the run (diagnostics). */

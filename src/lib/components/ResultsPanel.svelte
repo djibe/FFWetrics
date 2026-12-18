@@ -10,7 +10,7 @@
 		formatMilliseconds,
 		pct
 	} from '#lib/format';
-	import type { AnalysisTiming, MediaItem, RunState } from '#lib/types';
+	import type { AnalysisTiming, MediaItem, MetricKey, RunState } from '#lib/types';
 	import type { MetricDefinition } from '#lib/metrics';
 
 	interface Props {
@@ -31,6 +31,7 @@
 		{ key: 'decodeRefMs', label: 'Decode reference' },
 		{ key: 'decodeDistMs', label: 'Decode encoded' },
 		{ key: 'scaleMs', label: 'Convert to YUV 4:2:0' },
+		{ key: 'xpsnrMs', label: 'Compute XPSNR' },
 		{ key: 'fetchWaitMs', label: 'Wait for VMAF pool' },
 		{ key: 'enqueueMs', label: 'Queue VMAF frames' },
 		{ key: 'flushMs', label: 'VMAF flush' },
@@ -83,7 +84,7 @@
 		return { entry, result, timing: result.timing };
 	});
 
-	function metricStats(run: RunState, key: 'vmaf' | 'psnr' | 'ssim') {
+	function metricStats(run: RunState, key: MetricKey) {
 		if (!run.result) return null;
 		return statsFor(run.result, key);
 	}
@@ -216,6 +217,11 @@
 						<span class="mono">{diag.result.threads} threads</span>
 						<span class="mono">{formatFrameInterval(diag.result.frameStep)}</span>
 						<span class="mono">heap peak {formatBytes(diag.timing.heapPeakBytes)}</span>
+						{#if diag.result.xpsnrAverage != null}
+							<span class="mono" title="Pooled luma XPSNR over the reported frames (sqrt-mean-root)">
+								pooled XPSNR {formatMetricValue(diag.result.xpsnrAverage, 2)} dB
+							</span>
+						{/if}
 					</div>
 					<ul class="diag-stages">
 						{#each stageRows as row (row.key)}

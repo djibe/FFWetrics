@@ -4,7 +4,7 @@
 //
 // The core exposes a small blocking API to the browser worker:
 //   fw_probe(path) -> JSON
-//   fw_analyze(ref, dist, start, end, vmaf, psnr, ssim, model, step, threads) -> JSON
+//   fw_analyze(ref, dist, start, end, vmaf, psnr, ssim, xpsnr, model, step, threads) -> JSON
 //   fw_set_cancel_ptr(ptr)
 //
 // Frames are decoded, scaled, and fed to libvmaf without writing temporary
@@ -37,6 +37,8 @@ extern "C" {
 #include <sstream>
 #include <string>
 #include <vector>
+
+#include "xpsnr.h"
 
 // ---------------------------------------------------------------------------
 // Cancellation + progress
@@ -470,8 +472,9 @@ static int thread_budget(const VideoInfo &ref, const VideoInfo &dist) {
 
 static std::string fw_analyze_inner(std::string ref_path, std::string dist_path, double start,
                                     double end, bool do_vmaf, bool do_psnr, bool do_ssim,
-                                    std::string model_name, int frame_step, int n_threads) {
-    if (!do_vmaf && !do_psnr && !do_ssim) {
+                                    bool do_xpsnr, std::string model_name, int frame_step,
+                                    int n_threads) {
+    if (!do_vmaf && !do_psnr && !do_ssim && !do_xpsnr) {
         return error_json("Select at least one metric");
     }
 
@@ -650,6 +653,18 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
     }
     const double setup_ms = now_ms() - setup_start;
 
+    XpsnrContext *xpsnr = nullptr;
+    if (do_xpsnr) {
+        // FFmpeg's vf_xpsnr truncates the frame rate to an integer and uses
+        // the second-order temporal difference from 32 fps upwards.
+        xpsnr = xpsnr_open(ref_width, ref_height, static_cast<int>(fps));
+        if (!xpsnr) {
+            if (model) vmaf_model_destroy(model);
+            vmaf_close(vmaf);
+            return error_json("Could not allocate XPSNR state");
+        }
+    }
+
     SwsContext *ref_sws = nullptr;
     SwsContext *dist_sws = nullptr;
     int ref_sws_format = -1;
@@ -659,6 +674,11 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
 
     std::vector<double> frame_times;
     frame_times.reserve(estimated_frames > 0 ? estimated_frames : 1024);
+    // Per-decoded-frame luma XPSNR (NaN for frames skipped by frame_step).
+    std::vector<double> xpsnr_frames;
+    if (xpsnr) {
+        xpsnr_frames.reserve(estimated_frames > 0 ? estimated_frames : 1024);
+    }
 
     int index = 0;
     bool cancelled = false;
@@ -668,6 +688,7 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
     double decode_ref_ms = 0.0;
     double decode_dist_ms = 0.0;
     double scale_ms = 0.0;
+    double xpsnr_ms = 0.0;
     double fetch_ms = 0.0;
     double enqueue_ms = 0.0;
     size_t heap_peak_bytes = static_cast<size_t>(emscripten_get_heap_size());
@@ -770,6 +791,48 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
                   dist_dst, dist_stride);
         scale_ms += now_ms() - scale_start;
 
+        if (xpsnr) {
+            // XPSNR is causal: its temporal activity uses the two previous
+            // reference frames, so the history must advance for every decoded
+            // frame even when frame_step drops the score from the result.
+            const double xpsnr_start = now_ms();
+            const uint8_t *ref_planes[3] = {
+                static_cast<const uint8_t *>(ref_pic.data[0]),
+                static_cast<const uint8_t *>(ref_pic.data[1]),
+                static_cast<const uint8_t *>(ref_pic.data[2])};
+            const uint8_t *dist_planes[3] = {
+                static_cast<const uint8_t *>(dist_pic.data[0]),
+                static_cast<const uint8_t *>(dist_pic.data[1]),
+                static_cast<const uint8_t *>(dist_pic.data[2])};
+            const int ref_strides[3] = {static_cast<int>(ref_pic.stride[0]),
+                                        static_cast<int>(ref_pic.stride[1]),
+                                        static_cast<int>(ref_pic.stride[2])};
+            const int dist_strides[3] = {static_cast<int>(dist_pic.stride[0]),
+                                         static_cast<int>(dist_pic.stride[1]),
+                                         static_cast<int>(dist_pic.stride[2])};
+            double scores[3] = {0.0, 0.0, 0.0};
+            const int xret =
+                xpsnr_frame(xpsnr, ref_planes, dist_planes, ref_strides, dist_strides, scores);
+            xpsnr_ms += now_ms() - xpsnr_start;
+            if (xret != 0) {
+                vmaf_picture_unref(&ref_pic);
+                vmaf_picture_unref(&dist_pic);
+                av_frame_free(&ref_frame);
+                av_frame_free(&dist_frame);
+                decode_error = true;
+                error = "Could not compute XPSNR";
+                break;
+            }
+            if ((index % frame_step) == 0) {
+                // Only reported frames count toward the pooled average, so it
+                // describes the same frame set as the per-frame series.
+                xpsnr_add_to_average(xpsnr);
+                xpsnr_frames.push_back(scores[0]);
+            } else {
+                xpsnr_frames.push_back(std::nan(""));
+            }
+        }
+
         frame_times.push_back(ref_reader.timestamp(ref_frame));
 
         const double enqueue_start = now_ms();
@@ -818,6 +881,14 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
     }
     heap_peak_bytes = std::max(heap_peak_bytes, static_cast<size_t>(emscripten_get_heap_size()));
 
+    // Pooled luma XPSNR over the reported frames (FFmpeg's sqrt-mean-root
+    // pooling; not the arithmetic mean of the per-frame dB values).
+    const double xpsnr_average_y = xpsnr ? xpsnr_average(xpsnr, 0) : std::nan("");
+    if (xpsnr) {
+        xpsnr_close(xpsnr);
+        xpsnr = nullptr;
+    }
+
     std::ostringstream frames;
     frames << "[";
     bool first_frame = true;
@@ -838,6 +909,11 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
             double vmaf_score = std::nan("");
             double psnr_score = std::nan("");
             double ssim_score = std::nan("");
+            double xpsnr_score = std::nan("");
+
+            if (!xpsnr_frames.empty() && i < static_cast<int>(xpsnr_frames.size())) {
+                xpsnr_score = xpsnr_frames[static_cast<size_t>(i)];
+            }
 
             if (do_vmaf && model) {
                 double score = 0.0;
@@ -881,7 +957,8 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
             frames << "\"t\":" << json_number(frame_times[i], 4) << ",";
             frames << "\"vmaf\":" << json_number(vmaf_score, 4) << ",";
             frames << "\"psnr\":" << json_number(psnr_score, 4) << ",";
-            frames << "\"ssim\":" << json_number(ssim_score, 6);
+            frames << "\"ssim\":" << json_number(ssim_score, 6) << ",";
+            frames << "\"xpsnr\":" << json_number(xpsnr_score, 4);
             frames << "}";
             json_ms += now_ms() - json_start;
         }
@@ -925,6 +1002,7 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
     result << "\"start\":" << json_number(start, 4) << ",";
     result << "\"end\":" << json_number(end > 0.0 ? end : ref_info.duration, 4) << ",";
     result << "\"frameStep\":" << frame_step << ",";
+    result << "\"xpsnrAverage\":" << json_number(xpsnr_average_y, 4) << ",";
     result << "\"threads\":" << n_threads << ",";
     result << "\"heapBytes\":" << emscripten_get_heap_size() << ",";
     // Per-stage diagnostics (milliseconds). fetchWaitMs is time spent blocked
@@ -938,6 +1016,7 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
     result << "\"decodeRefMs\":" << json_number(decode_ref_ms, 2) << ",";
     result << "\"decodeDistMs\":" << json_number(decode_dist_ms, 2) << ",";
     result << "\"scaleMs\":" << json_number(scale_ms, 2) << ",";
+    result << "\"xpsnrMs\":" << json_number(xpsnr_ms, 2) << ",";
     result << "\"fetchWaitMs\":" << json_number(fetch_ms, 2) << ",";
     result << "\"enqueueMs\":" << json_number(enqueue_ms, 2) << ",";
     result << "\"flushMs\":" << json_number(flush_ms, 2) << ",";
@@ -955,9 +1034,11 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
 
 static std::string fw_analyze(std::string ref_path, std::string dist_path, double start,
                               double end, bool do_vmaf, bool do_psnr, bool do_ssim,
-                              std::string model_name, int frame_step, int n_threads) {
+                              bool do_xpsnr, std::string model_name, int frame_step,
+                              int n_threads) {
     return fw_analyze_inner(std::move(ref_path), std::move(dist_path), start, end, do_vmaf,
-                            do_psnr, do_ssim, std::move(model_name), frame_step, n_threads);
+                            do_psnr, do_ssim, do_xpsnr, std::move(model_name), frame_step,
+                            n_threads);
 }
 
 // ---------------------------------------------------------------------------
