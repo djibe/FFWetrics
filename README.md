@@ -5,7 +5,7 @@ Browser-only video quality metrics, inspired by [FFMetrics](https://github.com/f
 The purpose of this web app is to measure how much details have been preserved during video encoding, without installing executables.
 
 Drop one reference video and any number of encodes, trim the range you care about, and score
-**VMAF**, **PSNR**, **SSIM** and **XPSNR** frame by frame. Everything runs locally in the
+**VMAF**, **PSNR**, **SSIM**, **MS-SSIM** and **XPSNR** frame by frame. Everything runs locally in the
 browser — no uploads, no backend, no analytics.
 
 ![FFWetrics](test-media/smoke.png)
@@ -20,8 +20,11 @@ browser — no uploads, no backend, no analytics.
 - **1 source + N encodes** — encodes are analysed sequentially to keep memory bounded.
 - **Trim start/end** — the intro/outro is skipped without re-encoding; frames are paired by
   presentation timestamp.
-- **VMAF, PSNR, SSIM and XPSNR** — choose any combination. VMAF uses the built-in
+- **VMAF, PSNR, SSIM, MS-SSIM and XPSNR** — choose any combination. VMAF uses the built-in
   `vmaf_v0.6.1` model and automatically switches to `vmaf_4k_v0.6.1` for 4K sources.
+  MS-SSIM uses libvmaf's 5-scale Wang extractor on luma; it is opt-in (off by default
+  because it allocates float planes and scale buffers per worker), needs at least 176x176
+  pixels, and is skipped with a notice on smaller clips.
   XPSNR is opt-in (off by default because it adds CPU work): it ports FFmpeg's
   `vf_xpsnr` perceptual weighting and temporal activity for the 8-bit YUV 4:2:0 pipeline,
   charts the luma score, and reports the official sqrt-mean-root pooled luma average in
@@ -69,6 +72,9 @@ pnpm core:build
 
 This builds FFmpeg 9.0.3, dav1d 1.5.5 and libvmaf 3.2.0 with Emscripten and writes
 `ffwetrics-core.mjs` + `ffwetrics-core.wasm` into `static/cores/ffmpeg-9.0.3-libvmaf-3.2.0/`.
+The app content-hashes both files into a `cores/<hash>/` URL path so the browser never mixes
+a cached JS glue file with a `.wasm` from another build. Restart `pnpm dev` after rebuilding
+the core.
 
 ### Tests
 
@@ -151,6 +157,10 @@ does not need Docker.
   picture pool before they reach libvmaf.
 - Frame pairing is by index/time, not by content; fps or duration mismatches produce a notice.
 - VMAF models are the ones built into libvmaf (no external model files).
+- MS-SSIM is luma-only, uses the standard 5 scales and is reported on a linear 0-1 scale. It
+  needs at least 176x176 pixels (smaller inputs skip it with a notice). Its float buffers add
+  noticeable memory and CPU work at 1080p and above, which is why it is off by default; when
+  enabled with SSIM, both float extractors allocate buffers per libvmaf worker.
 - XPSNR is measured on the same 8-bit YUV 4:2:0 frames as the other metrics. The per-frame
   series, table and CSV show luma (Y) XPSNR; the Run details panel and JSON summary also
   include the pooled luma average. Upstream `vf_xpsnr` merges reference and distorted frames

@@ -88,7 +88,7 @@
 					y:
 						key === 'vmaf'
 							? { range: [0, 100] }
-							: key === 'ssim'
+							: key === 'ssim' || key === 'msssim'
 								? { range: [0, 1] }
 								: { range: (_u, _min, max) => [0, Math.ceil(max / 5) * 5 + 5] }
 				},

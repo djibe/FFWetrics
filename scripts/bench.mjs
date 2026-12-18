@@ -159,10 +159,10 @@ try {
 		await page.locator('#frame-step').selectOption(String(frameStep));
 	}
 
-	for (const key of ['vmaf', 'psnr', 'ssim', 'xpsnr']) {
+	for (const key of ['vmaf', 'psnr', 'ssim', 'msssim', 'xpsnr']) {
 		const button = page.locator(`[data-metric="${key}"]`);
 		const pressed = (await button.getAttribute('aria-pressed')) === 'true';
-		const wanted = metricsMode === 'all' ? key !== 'xpsnr' : key === 'vmaf';
+		const wanted = metricsMode === 'all' ? key !== 'xpsnr' && key !== 'msssim' : key === 'vmaf';
 		if (pressed !== wanted) await button.click();
 	}
 

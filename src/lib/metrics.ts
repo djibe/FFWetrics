@@ -58,6 +58,17 @@ export const METRICS: MetricDefinition[] = [
 		description: 'Structural similarity index'
 	},
 	{
+		key: 'msssim',
+		label: 'MS-SSIM',
+		shortLabel: 'MS-SSIM',
+		unit: '',
+		color: 'var(--metric-msssim)',
+		digits: 4,
+		min: 0,
+		max: 1,
+		description: 'Multi-scale structural similarity, luma'
+	},
+	{
 		key: 'xpsnr',
 		label: 'XPSNR',
 		shortLabel: 'XPSNR',
@@ -234,6 +245,7 @@ export function toCsv(source: MediaItem | null, encoded: MediaItem[], runStates:
 			'vmaf',
 			'psnr',
 			'ssim',
+			'msssim',
 			'xpsnr',
 			'reference',
 			'reference_width',
@@ -256,6 +268,7 @@ export function toCsv(source: MediaItem | null, encoded: MediaItem[], runStates:
 					frame.vmaf ?? '',
 					frame.psnr ?? '',
 					frame.ssim ?? '',
+					frame.msssim ?? '',
 					frame.xpsnr ?? '',
 					escape(source?.name ?? ''),
 					result.ref.width,

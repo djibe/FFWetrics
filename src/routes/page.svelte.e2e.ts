@@ -89,7 +89,8 @@ async function analyse(
 	encoded: string,
 	source = 'source.mp4',
 	frameStep = 1,
-	xpsnr = false
+	xpsnr = false,
+	msssim = false
 ): Promise<void> {
 	// The core reports the WASM heap size in every result. Record it so tests
 	// can assert that memory stays bounded instead of growing per frame.
@@ -136,6 +137,10 @@ async function analyse(
 		await page.locator('[data-metric="xpsnr"]').click();
 	}
 
+	if (msssim) {
+		await page.locator('[data-metric="msssim"]').click();
+	}
+
 	// The only remaining file input is the encoded-video dropzone.
 	await page.locator('input[type=file]').first().setInputFiles(path.join(media, encoded));
 
@@ -167,7 +172,7 @@ test('preloads the wasm core and boots the engine on page mount', async ({ page 
 	await page.goto('/');
 	await expect(preload).toHaveAttribute(
 		'href',
-		/cores\/ffmpeg-9\.0\.3-libvmaf-3\.2\.0\/ffwetrics-core\.wasm$/
+		/cores\/[0-9a-f]{12}\/ffmpeg-9\.0\.3-libvmaf-3\.2\.0\/ffwetrics-core\.wasm$/
 	);
 	// The engine is ready before any file is added.
 	await expect(page.locator('.status')).toHaveAttribute('data-status', 'ready', {
@@ -299,6 +304,51 @@ test('scores luma XPSNR when enabled and reports the pooled average', async ({ p
 	expect(lines[1]).toContain('33.5556');
 });
 
+test('scores luma MS-SSIM when enabled', async ({ page }) => {
+	test.setTimeout(300_000);
+
+	await analyse(page, 'encoded.mp4', 'source.mp4', 1, false, true);
+
+	await expect(page.locator('.alert')).toHaveCount(0);
+
+	const means = await metricMeans(page);
+	expect(means).toHaveLength(4);
+	for (const value of means) {
+		expect(Number.isFinite(value)).toBe(true);
+	}
+	// Native libvmaf float_ms_ssim on these clips: mean 0.961214,
+	// min 0.950268, max 0.968995; frame 0 is 0.968995.
+	expect(means[3]).toBeCloseTo(0.9612, 4);
+
+	const csv = page.waitForEvent('download');
+	await page.getByRole('button', { name: /per-frame csv/i }).click();
+	const csvPath = await (await csv).path();
+	expect(csvPath).not.toBeNull();
+	if (!csvPath) throw new Error('CSV download has no local path');
+	const lines = (await readFile(csvPath, 'utf8')).split('\n');
+	expect(lines[0]).toContain('msssim');
+	expect(lines[1]).toContain('0.968995');
+});
+
+test('skips MS-SSIM with a notice below 176x176', async ({ page }) => {
+	test.setTimeout(300_000);
+
+	await analyse(page, 'encoded-tiny.mp4', 'source-tiny.mp4', 1, false, true);
+
+	await expect(page.locator('.warnings')).toContainText(
+		'MS-SSIM requires a resolution of at least 176x176 (reference is 160x120); skipped.'
+	);
+	await expect(page.locator('thead')).toContainText('MS-SSIM');
+	await expect(page.locator('tbody td.metric.dim').filter({ hasText: /^—$/ })).toHaveCount(3);
+
+	// The other metrics are still reported when MS-SSIM is skipped.
+	const means = await metricMeans(page);
+	expect(means).toHaveLength(3);
+	for (const value of means) {
+		expect(Number.isFinite(value)).toBe(true);
+	}
+});
+
 test('samples every Nth frame and reports the interval', async ({ page }) => {
 	test.setTimeout(300_000);
 
@@ -317,16 +367,22 @@ test('samples every Nth frame and reports the interval', async ({ page }) => {
 	await expect(page.locator('.results .head p')).toContainText('every 3rd frame');
 });
 
-test('VMAF only preset disables PSNR, SSIM and XPSNR', async ({ page }) => {
+test('VMAF only preset disables PSNR, SSIM, MS-SSIM and XPSNR', async ({ page }) => {
 	await page.goto('/');
 
 	await expect(page.locator('[data-metric="vmaf"]')).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.locator('[data-metric="msssim"]')).toHaveAttribute('aria-pressed', 'false');
+	await expect(page.locator('[data-metric="xpsnr"]')).toHaveAttribute('aria-pressed', 'false');
+	await page.locator('[data-metric="msssim"]').click();
+	await page.locator('[data-metric="xpsnr"]').click();
+
 	const preset = page.getByRole('button', { name: 'VMAF only' });
 	await preset.click();
 
 	await expect(page.locator('[data-metric="vmaf"]')).toHaveAttribute('aria-pressed', 'true');
 	await expect(page.locator('[data-metric="psnr"]')).toHaveAttribute('aria-pressed', 'false');
 	await expect(page.locator('[data-metric="ssim"]')).toHaveAttribute('aria-pressed', 'false');
+	await expect(page.locator('[data-metric="msssim"]')).toHaveAttribute('aria-pressed', 'false');
 	await expect(page.locator('[data-metric="xpsnr"]')).toHaveAttribute('aria-pressed', 'false');
 	await expect(preset).toBeDisabled();
 });

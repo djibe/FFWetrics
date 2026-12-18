@@ -12,10 +12,10 @@ import {
 import type { AnalysisResult, AnalysisTiming, FrameMetric, MediaItem, RunState } from './types';
 
 const frames: FrameMetric[] = [
-	{ i: 0, t: 0, vmaf: 90, psnr: 40, ssim: 0.98, xpsnr: 45.5 },
-	{ i: 1, t: 0.04, vmaf: 80, psnr: 38, ssim: 0.96, xpsnr: 42.25 },
-	{ i: 2, t: 0.08, vmaf: 100, psnr: 42, ssim: 0.99, xpsnr: 48.0 },
-	{ i: 3, t: 0.12, vmaf: null, psnr: null, ssim: null, xpsnr: null }
+	{ i: 0, t: 0, vmaf: 90, psnr: 40, ssim: 0.98, msssim: 0.99, xpsnr: 45.5 },
+	{ i: 1, t: 0.04, vmaf: 80, psnr: 38, ssim: 0.96, msssim: 0.97, xpsnr: 42.25 },
+	{ i: 2, t: 0.08, vmaf: 100, psnr: 42, ssim: 0.99, msssim: 0.995, xpsnr: 48.0 },
+	{ i: 3, t: 0.12, vmaf: null, psnr: null, ssim: null, msssim: null, xpsnr: null }
 ];
 
 function result(overrides: Partial<AnalysisResult> = {}): AnalysisResult {
@@ -119,17 +119,18 @@ describe('worstFrame', () => {
 
 describe('selectedMetrics', () => {
 	it('returns only enabled metric keys in canonical order', () => {
-		expect(selectedMetrics({ vmaf: false, psnr: true, ssim: true, xpsnr: true })).toEqual([
-			'psnr',
-			'ssim',
-			'xpsnr'
-		]);
-		expect(selectedMetrics({ vmaf: true, psnr: false, ssim: false, xpsnr: false })).toEqual([
-			'vmaf'
-		]);
-		expect(selectedMetrics({ vmaf: false, psnr: false, ssim: false, xpsnr: true })).toEqual([
-			'xpsnr'
-		]);
+		expect(
+			selectedMetrics({ vmaf: false, psnr: true, ssim: true, msssim: true, xpsnr: true })
+		).toEqual(['psnr', 'ssim', 'msssim', 'xpsnr']);
+		expect(
+			selectedMetrics({ vmaf: true, psnr: false, ssim: false, msssim: false, xpsnr: false })
+		).toEqual(['vmaf']);
+		expect(
+			selectedMetrics({ vmaf: false, psnr: false, ssim: false, msssim: true, xpsnr: false })
+		).toEqual(['msssim']);
+		expect(
+			selectedMetrics({ vmaf: false, psnr: false, ssim: false, msssim: false, xpsnr: true })
+		).toEqual(['xpsnr']);
 	});
 });
 
@@ -222,13 +223,13 @@ describe('toCsv', () => {
 		};
 		const csv = toCsv(source, items, runs);
 		const lines = csv.split('\n');
-		expect(lines[0]).toContain('run,frame,time_seconds,vmaf,psnr,ssim,xpsnr');
+		expect(lines[0]).toContain('run,frame,time_seconds,vmaf,psnr,ssim,msssim,xpsnr');
 		expect(lines).toHaveLength(5);
 		expect(lines[1]).toBe(
-			'"encode ""one"".mp4",0,0.0000,90,40,0.98,45.5,my source.mp4,1920,1080,1280,720'
+			'"encode ""one"".mp4",0,0.0000,90,40,0.98,0.99,45.5,my source.mp4,1920,1080,1280,720'
 		);
-		expect(lines[2]).toContain('1,0.0400,80,38,0.96,42.25,');
-		expect(lines[4]).toContain('3,0.1200,,,,,');
+		expect(lines[2]).toContain('1,0.0400,80,38,0.96,0.97,42.25,');
+		expect(lines[4]).toContain('3,0.1200,,,,,,');
 	});
 });
 
@@ -240,5 +241,16 @@ describe('xpsnr stats', () => {
 		expect(stats.max).toBe(48);
 		expect(stats.mean).toBeCloseTo((45.5 + 42.25 + 48) / 3, 6);
 		expect(worstFrame(result(), 'xpsnr')?.i).toBe(1);
+	});
+});
+
+describe('msssim stats', () => {
+	it('reads the luma MS-SSIM column', () => {
+		const stats = statsFor(result(), 'msssim');
+		expect(stats.count).toBe(3);
+		expect(stats.min).toBe(0.97);
+		expect(stats.max).toBe(0.995);
+		expect(stats.mean).toBeCloseTo((0.99 + 0.97 + 0.995) / 3, 6);
+		expect(worstFrame(result(), 'msssim')?.i).toBe(1);
 	});
 });

@@ -4,7 +4,7 @@
 //
 // The core exposes a small blocking API to the browser worker:
 //   fw_probe(path) -> JSON
-//   fw_analyze(ref, dist, start, end, vmaf, psnr, ssim, xpsnr, model, step, threads) -> JSON
+//   fw_analyze(ref, dist, start, end, vmaf, psnr, ssim, msssim, xpsnr, model, step, threads) -> JSON
 //   fw_set_cancel_ptr(ptr)
 //
 // Frames are decoded, scaled, and fed to libvmaf without writing temporary
@@ -472,9 +472,9 @@ static int thread_budget(const VideoInfo &ref, const VideoInfo &dist) {
 
 static std::string fw_analyze_inner(std::string ref_path, std::string dist_path, double start,
                                     double end, bool do_vmaf, bool do_psnr, bool do_ssim,
-                                    bool do_xpsnr, std::string model_name, int frame_step,
-                                    int n_threads) {
-    if (!do_vmaf && !do_psnr && !do_ssim && !do_xpsnr) {
+                                    bool do_msssim, bool do_xpsnr, std::string model_name,
+                                    int frame_step, int n_threads) {
+    if (!do_vmaf && !do_psnr && !do_ssim && !do_msssim && !do_xpsnr) {
         return error_json("Select at least one metric");
     }
 
@@ -559,6 +559,21 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
         warnings.push_back("Color range differs between reference and encoded video.");
     }
 
+    // libvmaf's 5-scale MS-SSIM needs a Gaussian window (11 taps) at every
+    // scale; the smallest scale is 1/16 of the luma plane, so both dimensions
+    // must be at least 176 pixels. Skip the extractor with a notice instead of
+    // failing the whole run for tiny inputs.
+    const int kMsSsimMinDim = 176;
+    const bool msssim_supported =
+        ref_info.width >= kMsSsimMinDim && ref_info.height >= kMsSsimMinDim;
+    if (do_msssim && !msssim_supported) {
+        std::ostringstream warning;
+        warning << "MS-SSIM requires a resolution of at least " << kMsSsimMinDim << "x"
+                << kMsSsimMinDim << " (reference is " << ref_info.width << "x"
+                << ref_info.height << "); skipped.";
+        warnings.push_back(warning.str());
+    }
+
     FrameReader ref_reader;
     FrameReader dist_reader;
     const double open_start = now_ms();
@@ -614,6 +629,17 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
             if (model) vmaf_model_destroy(model);
             vmaf_close(vmaf);
             return error_json("Could not register SSIM feature");
+        }
+    }
+
+    const bool msssim_enabled = do_msssim && msssim_supported;
+    if (msssim_enabled) {
+        // Standard 5-scale Wang MS-SSIM on luma (libvmaf "float_ms_ssim").
+        ret = vmaf_use_feature(vmaf, "float_ms_ssim", nullptr);
+        if (ret < 0) {
+            if (model) vmaf_model_destroy(model);
+            vmaf_close(vmaf);
+            return error_json("Could not register MS-SSIM feature");
         }
     }
 
@@ -909,6 +935,7 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
             double vmaf_score = std::nan("");
             double psnr_score = std::nan("");
             double ssim_score = std::nan("");
+            double msssim_score = std::nan("");
             double xpsnr_score = std::nan("");
 
             if (!xpsnr_frames.empty() && i < static_cast<int>(xpsnr_frames.size())) {
@@ -944,6 +971,14 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
                     ssim_score = score;
                 }
             }
+
+            if (msssim_enabled) {
+                double score = 0.0;
+                if (vmaf_feature_score_at_index(vmaf, "float_ms_ssim", &score,
+                                                static_cast<unsigned>(i)) == 0) {
+                    msssim_score = score;
+                }
+            }
             score_ms += now_ms() - score_start;
 
             const double json_start = now_ms();
@@ -958,6 +993,7 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
             frames << "\"vmaf\":" << json_number(vmaf_score, 4) << ",";
             frames << "\"psnr\":" << json_number(psnr_score, 4) << ",";
             frames << "\"ssim\":" << json_number(ssim_score, 6) << ",";
+            frames << "\"msssim\":" << json_number(msssim_score, 6) << ",";
             frames << "\"xpsnr\":" << json_number(xpsnr_score, 4);
             frames << "}";
             json_ms += now_ms() - json_start;
@@ -1034,11 +1070,11 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
 
 static std::string fw_analyze(std::string ref_path, std::string dist_path, double start,
                               double end, bool do_vmaf, bool do_psnr, bool do_ssim,
-                              bool do_xpsnr, std::string model_name, int frame_step,
-                              int n_threads) {
+                              bool do_msssim, bool do_xpsnr, std::string model_name,
+                              int frame_step, int n_threads) {
     return fw_analyze_inner(std::move(ref_path), std::move(dist_path), start, end, do_vmaf,
-                            do_psnr, do_ssim, do_xpsnr, std::move(model_name), frame_step,
-                            n_threads);
+                            do_psnr, do_ssim, do_msssim, do_xpsnr, std::move(model_name),
+                            frame_step, n_threads);
 }
 
 // ---------------------------------------------------------------------------

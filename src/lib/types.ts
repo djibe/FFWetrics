@@ -1,4 +1,4 @@
-export type MetricKey = 'vmaf' | 'psnr' | 'ssim' | 'xpsnr';
+export type MetricKey = 'vmaf' | 'psnr' | 'ssim' | 'msssim' | 'xpsnr';
 
 export type MetricsSelection = Record<MetricKey, boolean>;
 
@@ -22,6 +22,7 @@ export interface FrameMetric {
 	vmaf: number | null;
 	psnr: number | null;
 	ssim: number | null;
+	msssim: number | null;
 	xpsnr: number | null;
 }
 

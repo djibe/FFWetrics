@@ -66,6 +66,7 @@
 	--metric-vmaf: #22d3ee;
 	--metric-psnr: #a78bfa;
 	--metric-ssim: #34d399;
+	--metric-msssim: #f472b6;
 	--metric-xpsnr: #fbbf24;
 
 	--run-1: #22d3ee;
@@ -136,6 +137,7 @@
 	--metric-vmaf: #0891b2;
 	--metric-psnr: #7c3aed;
 	--metric-ssim: #059669;
+	--metric-msssim: #db2777;
 	--metric-xpsnr: #d97706;
 
 	--run-1: #0891b2;

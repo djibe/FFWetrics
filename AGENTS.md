@@ -6,7 +6,7 @@ Guidance for AI coding agents working in this repository.
 
 FFWetrics is a browser-only video quality metrics tool inspired by FFMetrics. A user drops
 one reference video plus any number of encodes, optionally trims the range, and gets per-frame
-**VMAF**, **PSNR**, **SSIM** and **XPSNR**. Everything runs locally in the browser; there is
+**VMAF**, **PSNR**, **SSIM**, **MS-SSIM** and **XPSNR**. Everything runs locally in the browser; there is
 no backend, no upload and no analytics.
 
 - Stack: SvelteKit 3, Svelte 5 (runes), TypeScript (strict), Vite 8, Tailwind CSS 4,
@@ -118,6 +118,12 @@ Import shared code through the `#lib/*` alias (e.g. `import { formatBytes } from
   decoded frame even when `frameStep` skips reporting, while only reported frames enter the
   pooled average. `xpsnr_frame` operates on arbitrary strides and clamps edge reads for odd
   dimensions; keep the constants and weighting rules aligned with FFmpeg 9.0.3 `vf_xpsnr.c`.
+- MS-SSIM is not a custom port: it registers libvmaf 3.2's built-in `float_ms_ssim`
+  extractor (`float_ms_ssim` feature score, luma-only, linear 0-1). It needs at least
+  176x176 pixels because of the five Gaussian-window scales; smaller inputs are skipped with
+  a warning and null scores. It has no temporal state, so frame sampling needs no special
+  handling. `fw_analyze` takes `do_msssim` between `do_ssim` and `do_xpsnr`; keep the worker
+  and core ABI in sync.
 - The pipeline is 8-bit YUV 4:2:0; higher bit depth/HDR input is converted and reported as a
   warning rather than measured natively.
 
@@ -173,8 +179,21 @@ Import shared code through the `#lib/*` alias (e.g. `import { formatBytes } from
   SSE/weight arrays; at 4K that is ~17 MB of history, so keep it out of the always-allocated
   path. The worker and `fw_analyze` signature changed together; never mix a stale core build
   with the current worker.
+- MS-SSIM (`float_ms_ssim`) holds two float luma planes per extractor context plus temporary
+  downsampled float images (~10.7 bytes per pixel per in-flight frame), so enabling it with
+  SSIM adds substantial heap pressure at 1080p and above. It is off by default; watch the
+  peak heap if changing its defaults or the thread budget.
 - `core:build` requires Docker Desktop and writes directly to `static/cores/`; expect large
   binary diffs when the core changes.
+- The core files keep fixed names. `vite.config.ts` hashes their contents into
+  `__FFWETRICS_CORE_HASH__` and the engine loads them from `cores/<hash>/ffmpeg-.../`; a path
+  segment is used so Emscripten's pthread workers keep the hash when they resolve
+  `ffwetrics-core.mjs` relative to `import.meta.url`. Dev/preview middleware rewrite the
+  versioned path to the committed static files (`netlify.toml` does the same in production);
+  dev serves `/cores/` with `no-cache` while preview/production keep `immutable`. After
+  `pnpm core:build`, restart `pnpm dev` so the hash is recomputed. Never mix artifacts from
+  different builds: embind bakes invoker signatures into the glue, and a mismatch fails with
+  `invokerFactory is not a function`.
 
 ## Verification checklist
 

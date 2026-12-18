@@ -16,6 +16,15 @@
     Cross-Origin-Resource-Policy = "cross-origin"
     X-Content-Type-Options = "nosniff"
 
+# The wasm core URL is content-addressed by a hash path segment. Rewrite the
+# versioned path to the single committed artifact directory so browsers cache
+# each core build immutably without mixing JS glue and wasm from different runs.
+[[redirects]]
+  from = "/cores/:hash/ffmpeg-9.0.3-libvmaf-3.2.0/*"
+  to = "/cores/ffmpeg-9.0.3-libvmaf-3.2.0/:splat"
+  status = 200
+  force = true
+
 # The wasm core is content-addressed by version in its path.
 [[headers]]
   for = "/cores/*"
