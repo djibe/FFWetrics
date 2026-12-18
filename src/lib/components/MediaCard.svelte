@@ -73,8 +73,10 @@
 					<span>{item.exact.codec}</span>
 					<span class="dot">·</span>
 					<span>{formatFps(item.exact.fps)}</span>
-					<span class="dot">·</span>
-					<span>{formatInt(item.exact.frames || 0)} frames</span>
+					{#if item.exact.frames > 0}
+						<span class="dot">·</span>
+						<span>{formatInt(item.exact.frames)} frames</span>
+					{/if}
 					<span class="dot">·</span>
 					<span>{item.exact.pixelFormat}</span>
 				</div>
