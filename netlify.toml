@@ -25,6 +25,12 @@
   status = 200
   force = true
 
+[[redirects]]
+  from = "/cores/:hash/ffmpeg-9.0.3-read/*"
+  to = "/cores/ffmpeg-9.0.3-read/:splat"
+  status = 200
+  force = true
+
 # The wasm core is content-addressed by version in its path.
 [[headers]]
   for = "/cores/*"

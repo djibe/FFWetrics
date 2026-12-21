@@ -8,12 +8,21 @@
 		multiple?: boolean;
 		disabled?: boolean;
 		compact?: boolean;
+		accept?: string;
 		onfiles: (files: File[]) => void;
 		children?: Snippet;
 	}
 
-	let { label, hint, multiple = false, disabled = false, compact = false, onfiles, children }: Props =
-		$props();
+	let {
+		label,
+		hint,
+		multiple = false,
+		disabled = false,
+		compact = false,
+		accept = 'video/*,.mkv,.m4v,.mov,.ts,.m2ts,.avi,.webm,.mp4',
+		onfiles,
+		children
+	}: Props = $props();
 
 	let dragging = $state(false);
 	let input: HTMLInputElement;
@@ -56,7 +65,7 @@
 	<input
 		bind:this={input}
 		type="file"
-		accept="video/*,.mkv,.m4v,.mov,.ts,.m2ts,.avi,.webm,.mp4"
+		{accept}
 		{multiple}
 		{disabled}
 		onchange={(event) => handleFiles(event.currentTarget.files)}

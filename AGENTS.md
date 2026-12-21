@@ -59,16 +59,19 @@ pnpm perf:desktop             # desktop preset, writes .lighthouse/desktop.json
   `CHROME_PATH` when set, otherwise Playwright's bundled Chromium (the system Chrome can be
   newer than Lighthouse supports and fail tracing with `NO_NAVSTART`).
 
-Only rebuild the core when changing `core/`; the prebuilt artifacts are committed so normal
-development and Netlify deploys do not need Docker.
+Only rebuild a core when changing `core/`; the prebuilt artifacts are committed so normal
+development and Netlify deploys do not need Docker. `pnpm core:read:build` rebuilds only the Read
+compatibility core.
 
 ## Repository layout
 
 ```
 src/
-  routes/                 SvelteKit entry (single page, no SSR)
-    +layout.ts            prerender = true, ssr = false
-    +page.svelte          page composition
+  routes/                 SvelteKit entry
+    +layout.svelte        app shell: browser notice, top navigation, theme, footer
+    +layout.ts            prerender = true
+    +page.svelte          Encoding Fidelity route (/)
+    read/+page.svelte     Read route (/read)
   lib/
     app.svelte.ts         AppStore: reactive UI state and run orchestration
     engine.ts             MetricsEngine: worker lifecycle, messaging, probe/run/cancel
@@ -76,16 +79,22 @@ src/
     format.ts             display formatters
     media.ts              File -> MediaItem helpers and validation
     types.ts              shared domain types
+    read/                 Read player: capability planner, reader engine client, YUV renderer, types
     workers/
       metrics.worker.ts   dedicated worker: loads WASM core, mounts files, calls fw_*
-    components/           Svelte 5 components (Dropzone, chart, results, trim, etc.)
+      read.worker.ts      reader worker: probe + pull video/audio frames from the reader core
+    components/           Svelte 5 components (EncodingFidelity, ReadSection, CompatPlayer, etc.)
 core/
   Dockerfile              Emscripten build of FFmpeg + dav1d + libvmaf + bridge
   src/fw_core.cpp         C++ bridge: fw_probe, fw_analyze, fw_set_cancel_ptr
   src/xpsnr.c / xpsnr.h   XPSNR port of FFmpeg vf_xpsnr (8-bit YUV 4:2:0, LGPL-2.1+)
+  read/Dockerfile         Emscripten build of the selective FFmpeg reader core
+  read/src/reader.cpp     pull API: probe, seek, next video frame (NV12), next audio chunk (f32)
   emscripten-cross.ini    meson cross file for libvmaf and dav1d
 static/cores/ffmpeg-9.0.3-libvmaf-3.2.0/
                           committed ffwetrics-core.mjs + .wasm (do not hand-edit)
+static/cores/ffmpeg-9.0.3-read/
+                          committed ffwetrics-read.mjs + .wasm (do not hand-edit)
 scripts/smoke.mjs         full browser smoke run against a preview build
 scripts/perf.mjs          Lighthouse performance run against a preview build (.lighthouse/)
 test-media/               small clips used by smoke/e2e
@@ -183,21 +192,32 @@ Import shared code through the `#lib/*` alias (e.g. `import { formatBytes } from
   downsampled float images (~10.7 bytes per pixel per in-flight frame), so enabling it with
   SSIM adds substantial heap pressure at 1080p and above. It is off by default; watch the
   peak heap if changing its defaults or the thread budget.
-- `core:build` requires Docker Desktop and writes directly to `static/cores/`; expect large
-  binary diffs when the core changes.
-- The core files keep fixed names. `vite.config.ts` hashes their contents into
-  `__FFWETRICS_CORE_HASH__` and the engine loads them from `cores/<hash>/ffmpeg-.../`; a path
-  segment is used so Emscripten's pthread workers keep the hash when they resolve
-  `ffwetrics-core.mjs` relative to `import.meta.url`. Dev/preview middleware rewrite the
-  versioned path to the committed static files (`netlify.toml` does the same in production);
-  dev serves `/cores/` with `no-cache` while preview/production keep `immutable`. After
-  `pnpm core:build`, restart `pnpm dev` so the hash is recomputed. Never mix artifacts from
-  different builds: embind bakes invoker signatures into the glue, and a mismatch fails with
+- `core:build` and `core:read:build` require Docker Desktop and write directly to `static/cores/`;
+  expect large binary diffs when a core changes.
+- The core files keep fixed names. `vite.config.ts` hashes each core pair into
+  `__FFWETRICS_CORE_HASH__` / `__FFWETRICS_READ_CORE_HASH__` and the engines load them from
+  `cores/<hash>/ffmpeg-.../`; a path segment is used so Emscripten's pthread workers keep the hash
+  when they resolve the glue relative to `import.meta.url`. Dev/preview middleware rewrite the
+  versioned paths to the committed static files (`netlify.toml` does the same in production);
+  dev serves `/cores/` with `no-cache` while preview/production keep `immutable`. After rebuilding
+  a core, restart `pnpm dev` so the hash is recomputed. Never mix artifacts from different builds:
+  embind bakes invoker signatures into the glue, and a mismatch fails with
   `invokerFactory is not a function`.
+- The Read section owns a second, independent worker/core (`ffwetrics-read`) so it never loads
+  the metrics core. `src/lib/read/plan.ts` is the pure native-vs-compat capability planner; native
+  playback uses `<video>/<audio controls>`, compatibility playback uses `CompatPlayer.svelte`
+  (WebGL2 NV12 renderer + Web Audio scheduling + worker-pulled frame/audio queues). The compat
+  pipeline is whole-file; unsupported audio is dropped with a warning rather than mixing native
+  video with WASM audio. H.264 and HEVC decoders are included for profile/platform gaps; VP8/VP9/AV1
+  stay native-only. The reader Dockerfile also needs the raw elementary-stream demuxers (mpegvideo,
+  m4v, h264, hevc, vc1, mjpeg) as probe providers, otherwise MPEG-PS streams lose their video
+  stream during probing. `Reader::open`/`fw_read_probe` run from an Emscripten worker and suppress
+  FFmpeg console logging; the bridge returns NV12 video (8-bit SDR) and 48 kHz stereo float audio.
+  Keep `src/lib/workers/read.worker.ts`, `src/lib/read/readEngine.ts`, and the bridge ABI in sync.
 
 ## Verification checklist
 
 - Logic/type change: `pnpm check` and `pnpm test:unit`.
 - UI or worker change: also run `pnpm test:e2e` (or the manual smoke run).
-- Core change: rebuild with `pnpm core:build`, then run the smoke test against a fresh
-  `pnpm build && pnpm preview`.
+- Core change: rebuild with `pnpm core:build` (metrics) or `pnpm core:read:build` (Read), then run
+  the tests against a fresh `pnpm build && pnpm preview`.

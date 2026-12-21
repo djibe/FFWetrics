@@ -29,6 +29,7 @@
 		"test:e2e": "playwright install && playwright test",
 		"bench": "node scripts/bench.mjs",
 		"core:build": "docker buildx build --target artifacts --output type=local,dest=static/cores/ffmpeg-9.0.3-libvmaf-3.2.0 -f core/Dockerfile core",
+		"core:read:build": "docker buildx build --target artifacts --output type=local,dest=static/cores/ffmpeg-9.0.3-read -f core/read/Dockerfile core",
 		"seo:assets": "node scripts/gen-seo-assets.mjs",
 		"perf": "node scripts/perf.mjs",
 		"perf:desktop": "node scripts/perf.mjs --desktop"

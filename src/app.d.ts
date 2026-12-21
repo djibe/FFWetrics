@@ -2,6 +2,7 @@
 // for information about these interfaces
 declare global {
 	const __FFWETRICS_CORE_HASH__: string;
+	const __FFWETRICS_READ_CORE_HASH__: string;
 
 	namespace App {
 		// interface Error {}

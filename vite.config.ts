@@ -12,33 +12,47 @@ const isolationHeaders = {
 	'Cross-Origin-Embedder-Policy': 'require-corp'
 };
 
-const coreDir = path.resolve('static/cores/ffmpeg-9.0.3-libvmaf-3.2.0');
+interface CoreArtifact {
+	dir: string;
+	prefix: string;
+	define: string;
+}
+
+const coreArtifacts: CoreArtifact[] = [
+	{
+		dir: 'ffmpeg-9.0.3-libvmaf-3.2.0',
+		prefix: 'ffwetrics-core',
+		define: '__FFWETRICS_CORE_HASH__'
+	},
+	{
+		dir: 'ffmpeg-9.0.3-read',
+		prefix: 'ffwetrics-read',
+		define: '__FFWETRICS_READ_CORE_HASH__'
+	}
+];
 
 /**
- * Content hash of the WASM core pair. Embind invoker signatures are baked into
- * the generated JS glue and must match the `.wasm` exactly, so both artifacts
- * are served from a versioned path to keep cached pairs consistent. A path
- * segment (not just a query) is required because Emscripten's pthread workers
- * resolve `ffwetrics-core.mjs` relative to `import.meta.url`, which would drop
- * a query string.
+ * Content hash of a WASM core pair. The generated JS glue and `.wasm` must
+ * match exactly, so both artifacts are served from a versioned path to keep
+ * cached pairs consistent. A path segment (not just a query) is required
+ * because Emscripten's pthread workers resolve the glue relative to
+ * `import.meta.url`, which would drop a query string.
  */
-function coreContentHash(): string {
+function coreContentHash(dir: string, prefix: string): string {
 	const hash = createHash('sha256');
-	for (const file of ['ffwetrics-core.mjs', 'ffwetrics-core.wasm']) {
-		hash.update(readFileSync(path.join(coreDir, file)));
+	for (const file of [`${prefix}.mjs`, `${prefix}.wasm`]) {
+		hash.update(readFileSync(path.resolve('static/cores', dir, file)));
 	}
 	return hash.digest('hex').slice(0, 12);
 }
 
 /**
- * SharedArrayBuffer (used by the pthread-enabled metrics core) requires
- * cross-origin isolation. Netlify serves these headers in production via
- * netlify.toml; this plugin covers `vite dev` and `vite preview`.
+ * SharedArrayBuffer (used by the pthread-enabled cores) requires cross-origin
+ * isolation. Netlify serves these headers in production via netlify.toml;
+ * this plugin covers `vite dev` and `vite preview`.
  */
-function crossOriginIsolation(coreHash: string): Plugin {
+function crossOriginIsolation(cores: Array<{ dir: string; hash: string }>): Plugin {
 	const immutable = /^\/(?:cores|_app\/immutable)\//;
-	const coreStaticPrefix = '/cores/ffmpeg-9.0.3-libvmaf-3.2.0/';
-	const coreVersionedPrefix = `/cores/${coreHash}/ffmpeg-9.0.3-libvmaf-3.2.0/`;
 	const isolation = (res: { setHeader(name: string, value: string): void }) => {
 		for (const [name, value] of Object.entries(isolationHeaders)) {
 			res.setHeader(name, value);
@@ -46,8 +60,13 @@ function crossOriginIsolation(coreHash: string): Plugin {
 	};
 	// Serve versioned core URLs from the single committed static copy.
 	const rewriteCoreRequest = (req: { url?: string }) => {
-		if (req.url?.startsWith(coreVersionedPrefix)) {
-			req.url = `${coreStaticPrefix}${req.url.slice(coreVersionedPrefix.length)}`;
+		for (const core of cores) {
+			const staticPrefix = `/cores/${core.dir}/`;
+			const versionedPrefix = `/cores/${core.hash}/${core.dir}/`;
+			if (req.url?.startsWith(versionedPrefix)) {
+				req.url = `${staticPrefix}${req.url.slice(versionedPrefix.length)}`;
+				return;
+			}
 		}
 	};
 
@@ -81,16 +100,21 @@ function crossOriginIsolation(coreHash: string): Plugin {
 	};
 }
 
-const coreHash = coreContentHash();
+const hashedCores = coreArtifacts.map((artifact) => ({
+	...artifact,
+	hash: coreContentHash(artifact.dir, artifact.prefix)
+}));
+
+const coreDefines = Object.fromEntries(
+	hashedCores.map((core) => [core.define, JSON.stringify(core.hash)])
+);
 
 export default defineConfig({
-	define: {
-		__FFWETRICS_CORE_HASH__: JSON.stringify(coreHash)
-	},
+	define: coreDefines,
 	server: { headers: isolationHeaders },
 	preview: { headers: isolationHeaders },
 	plugins: [
-		crossOriginIsolation(coreHash),
+		crossOriginIsolation(hashedCores),
 		tailwindcss(),
 		sveltekit({
 			// Inline the route CSS into the prerendered HTML so first paint does
