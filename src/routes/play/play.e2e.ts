@@ -8,8 +8,8 @@ test.describe('section navigation', () => {
 		const requests: string[] = [];
 		page.on('request', (request) => requests.push(request.url()));
 
-		await page.goto('/read');
-		await expect(page.getByRole('link', { name: 'Read' })).toHaveAttribute('aria-current', 'page');
+		await page.goto('/play');
+		await expect(page.getByRole('link', { name: 'Play' })).toHaveAttribute('aria-current', 'page');
 		await expect(page.getByRole('link', { name: 'Encoding Fidelity' })).not.toHaveAttribute(
 			'aria-current',
 			'page'
@@ -17,10 +17,17 @@ test.describe('section navigation', () => {
 		await expect(page.getByRole('button', { name: /Estimate/ })).toBeDisabled();
 		await expect(page.getByRole('button', { name: /Encode/ })).toBeDisabled();
 
-		// Read does not load the metrics core, nor its own core before a file is opened.
+		// Play does not load the metrics core, nor its own core before a file is opened.
 		await page.waitForTimeout(400);
 		expect(requests.some((url) => url.includes('ffmpeg-9.0.3-read'))).toBe(false);
 		expect(requests.some((url) => url.includes('ffmpeg-9.0.3-libvmaf-3.2.0'))).toBe(false);
+
+		// The previous /read URL permanently redirects to /play.
+		await page.goto('/read?from=legacy');
+		await expect(page).toHaveURL(/\/play\?from=legacy$/);
+		await expect(page.getByRole('link', { name: 'Play' })).toHaveAttribute('aria-current', 'page');
+		await page.getByRole('link', { name: 'Play' }).click();
+		await expect(page).toHaveURL(/\/play$/);
 
 		await page.getByRole('link', { name: 'Encoding Fidelity' }).click();
 		await expect(page).toHaveURL(/\/$/);
@@ -35,9 +42,9 @@ test.describe('section navigation', () => {
 	});
 });
 
-test.describe('Read section', () => {
+test.describe('Play section', () => {
 	test('uses native browser playback for a WebM file', async ({ page }) => {
-		await page.goto('/read');
+		await page.goto('/play');
 		await page.locator('input[type=file]').first().setInputFiles(path.join(media, 'read-native.webm'));
 		await expect(page.locator('.mode-badge')).toHaveText('Native playback', { timeout: 90_000 });
 		await expect(page.locator('.info-column')).toContainText('VP9');
@@ -53,7 +60,7 @@ test.describe('Read section', () => {
 
 	test('switches from native to compatibility playback at runtime', async ({ page }) => {
 		test.setTimeout(150_000);
-		await page.goto('/read');
+		await page.goto('/play');
 		await page
 			.locator('input[type=file]')
 			.first()
@@ -81,7 +88,7 @@ test.describe('Read section', () => {
 
 	test('plays an AVI/MPEG-4 file through the compatibility engine with seeking', async ({ page }) => {
 		test.setTimeout(150_000);
-		await page.goto('/read');
+		await page.goto('/play');
 		await page.locator('input[type=file]').first().setInputFiles(path.join(media, 'read-compat.avi'));
 		await expect(page.locator('.mode-badge')).toHaveText('Compatibility playback', {
 			timeout: 90_000
@@ -127,7 +134,7 @@ test.describe('Read section', () => {
 
 	test('decodes 10-bit H.264 through the compatibility decoder', async ({ page }) => {
 		test.setTimeout(150_000);
-		await page.goto('/read');
+		await page.goto('/play');
 		await page
 			.locator('input[type=file]')
 			.first()
@@ -150,7 +157,7 @@ test.describe('Read section', () => {
 
 	test('plays WMA and ALAC audio files with the custom controls', async ({ page }) => {
 		test.setTimeout(150_000);
-		await page.goto('/read');
+		await page.goto('/play');
 		await page.locator('input[type=file]').first().setInputFiles(path.join(media, 'read-audio.wma'));
 		await expect(page.locator('.mode-badge')).toHaveText('Compatibility playback', {
 			timeout: 90_000
@@ -183,7 +190,7 @@ test.describe('Read section', () => {
 
 	test('keeps video with unsupported audio and warns about missing sound', async ({ page }) => {
 		test.setTimeout(150_000);
-		await page.goto('/read');
+		await page.goto('/play');
 		await page
 			.locator('input[type=file]')
 			.first()
@@ -199,7 +206,7 @@ test.describe('Read section', () => {
 	});
 
 	test('reports an audio-only file whose codec is not supported', async ({ page }) => {
-		await page.goto('/read');
+		await page.goto('/play');
 		await page
 			.locator('input[type=file]')
 			.first()

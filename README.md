@@ -14,7 +14,8 @@ browser — no uploads, no backend, no analytics.
 
 The top navigation splits the app into four sections:
 
-- **Read** (`/read`) — a local media player. Open or drop any audio/video file. When Chromium can
+- **Play** (`/play`, with `/read` redirecting to it) — a local media player. Open or drop any
+  audio/video file. When Chromium can
   play the container and codecs natively, it uses a standard `<video>`/`<audio>` element with the
   browser controls. Otherwise a separate FFmpeg 9.0.3 reader core decodes it in a Web Worker and
   plays it through a WebGL2 canvas + Web Audio with matching custom controls. The reader core adds
@@ -24,7 +25,7 @@ The top navigation splits the app into four sections:
 - **Estimate** and **Encode** — disabled placeholders for future sections.
 - **Encoding Fidelity** (`/`) — the evaluator described below.
 
-The two sections lazy-load separate UI chunks and separate WASM cores; opening Read never downloads
+The two sections lazy-load separate UI chunks and separate WASM cores; opening Play never downloads
 the metrics core, and opening Encoding Fidelity never downloads the reader core.
 
 ## What it does
@@ -170,13 +171,13 @@ does not need Docker.
 ## Limitations
 
 - Chromium only for the MVP.
-- Read's compatibility player is software decoding in WebAssembly. Legacy codecs usually keep up
+- Play's compatibility player is software decoding in WebAssembly. Legacy codecs usually keep up
   in real time; 1080p+ H.264/HEVC fallback may need buffering and 4K may not be real time.
   HDR/high-bit-depth input is converted to 8-bit SDR with a warning, surround audio is downmixed
   to stereo, and embedded subtitles/track switching are not available in compatibility mode.
-- Read probes every opened file with the reader core, including files that end up using native
+- Play probes every opened file with the reader core, including files that end up using native
   playback, so codec decisions and unsupported-audio warnings are based on the real streams.
-  The probe core is only downloaded when a file is opened in Read.
+  The probe core is only downloaded when a file is opened in Play.
 - 8-bit YUV 4:2:0 pipeline; 10-bit/HDR input is converted and flagged, not measured natively.
 - AV1 is decoded in software by dav1d, which has no SIMD assembly in WebAssembly, so it is
   noticeably slower than H.264/HEVC decoding at the same resolution (4K AV1 is the slowest case).

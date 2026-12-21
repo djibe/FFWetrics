@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import {
-		BookOpen,
 		CircleAlert,
+		CirclePlay,
 		FileAudio,
 		FileVideo,
 		FolderOpen,
@@ -140,7 +140,7 @@
 	<div class="section-head">
 		<div>
 			<span class="eyebrow">Local player</span>
-			<h2>Read a media file</h2>
+			<h2>Play a media file</h2>
 			<p>
 				Drop any local video or audio file and play it here. Native browser playback is used
 				when possible; a compatibility decoder takes over when it is not.
@@ -150,7 +150,7 @@
 
 	{#if !file}
 		<section class="panel empty-read">
-			<span class="empty-icon"><BookOpen size={26} strokeWidth={1.7} /></span>
+			<span class="empty-icon"><CirclePlay size={26} strokeWidth={1.7} /></span>
 			<h3>Play a file from this device</h3>
 			<p>
 				MP4, MKV, MOV, WebM, AVI, MPEG, WMV and other video containers, plus MP3, AAC, Ogg,
@@ -163,7 +163,7 @@
 				onfiles={(files) => void openFile(files)}
 			/>
 			<p class="empty-note">
-				The player reads the file’s actual codecs before choosing between native playback and
+				The player inspects the file’s actual codecs before choosing between native playback and
 				the WebAssembly fallback.
 			</p>
 		</section>

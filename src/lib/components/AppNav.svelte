@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { BookOpen, Clapperboard, ScanLine, SlidersHorizontal } from '@lucide/svelte';
+	import { CirclePlay, Clapperboard, ScanLine, SlidersHorizontal } from '@lucide/svelte';
 
 	const path = $derived(page.url.pathname.replace(/\/+$/, '') || '/');
-	const readActive = $derived(path === '/read');
-	const fidelityActive = $derived(!readActive);
+	const playActive = $derived(path === '/play');
+	const fidelityActive = $derived(!playActive);
 </script>
 
 <header class="topbar">
@@ -17,9 +17,9 @@
 	</a>
 
 	<nav class="primary-nav" aria-label="Sections">
-		<a class="nav-item" class:active={readActive} href="/read" aria-current={readActive ? 'page' : undefined}>
-			<BookOpen size={14} strokeWidth={2} />
-			<span>Read</span>
+		<a class="nav-item" class:active={playActive} href="/play" aria-current={playActive ? 'page' : undefined}>
+			<CirclePlay size={14} strokeWidth={2} />
+			<span>Play</span>
 		</a>
 		<button type="button" class="nav-item disabled" disabled title="Coming soon">
 			<SlidersHorizontal size={14} strokeWidth={2} />

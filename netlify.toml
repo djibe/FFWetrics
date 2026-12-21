@@ -16,6 +16,19 @@
     Cross-Origin-Resource-Policy = "cross-origin"
     X-Content-Type-Options = "nosniff"
 
+# The player section used to live at /read.
+[[redirects]]
+  from = "/read"
+  to = "/play"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/read/*"
+  to = "/play/:splat"
+  status = 301
+  force = true
+
 # The wasm core URL is content-addressed by a hash path segment. Rewrite the
 # versioned path to the single committed artifact directory so browsers cache
 # each core build immutably without mixing JS glue and wasm from different runs.

@@ -290,7 +290,7 @@ class ReadEngine {
 		this.worker?.postMessage({ type: 'recycle-audio', buffer }, [buffer]);
 	}
 
-	/** Drop the worker and WASM instance when leaving the Read section. */
+	/** Drop the worker and WASM instance when leaving the Play section. */
 	dispose(): void {
 		const worker = this.worker;
 		this.worker = null;

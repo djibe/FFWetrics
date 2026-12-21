@@ -26,7 +26,7 @@
 	// Boot the WASM core only after first paint (load + idle), or as soon as the
 	// user interacts with the page, so its 7 MB download never competes with the
 	// critical CSS/JS/font on initial load. This component is only mounted on the
-	// Encoding Fidelity route, so Read never triggers the metrics core download.
+	// Encoding Fidelity route, so Play never triggers the metrics core download.
 	onMount(() => {
 		let booted = false;
 		const boot = () => {

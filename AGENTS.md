@@ -71,7 +71,7 @@ src/
     +layout.svelte        app shell: browser notice, top navigation, theme, footer
     +layout.ts            prerender = true
     +page.svelte          Encoding Fidelity route (/)
-    read/+page.svelte     Read route (/read)
+    play/+page.svelte     Play route (/play; /read redirects here)
   lib/
     app.svelte.ts         AppStore: reactive UI state and run orchestration
     engine.ts             MetricsEngine: worker lifecycle, messaging, probe/run/cancel
@@ -203,7 +203,7 @@ Import shared code through the `#lib/*` alias (e.g. `import { formatBytes } from
   a core, restart `pnpm dev` so the hash is recomputed. Never mix artifacts from different builds:
   embind bakes invoker signatures into the glue, and a mismatch fails with
   `invokerFactory is not a function`.
-- The Read section owns a second, independent worker/core (`ffwetrics-read`) so it never loads
+- The Play section owns a second, independent worker/core (`ffwetrics-read`) so it never loads
   the metrics core. `src/lib/read/plan.ts` is the pure native-vs-compat capability planner; native
   playback uses `<video>/<audio controls>`, compatibility playback uses `CompatPlayer.svelte`
   (WebGL2 NV12 renderer + Web Audio scheduling + worker-pulled frame/audio queues). The compat
@@ -219,5 +219,5 @@ Import shared code through the `#lib/*` alias (e.g. `import { formatBytes } from
 
 - Logic/type change: `pnpm check` and `pnpm test:unit`.
 - UI or worker change: also run `pnpm test:e2e` (or the manual smoke run).
-- Core change: rebuild with `pnpm core:build` (metrics) or `pnpm core:read:build` (Read), then run
+- Core change: rebuild with `pnpm core:build` (metrics) or `pnpm core:read:build` (Play), then run
   the tests against a fresh `pnpm build && pnpm preview`.

@@ -58,6 +58,19 @@ function crossOriginIsolation(cores: Array<{ dir: string; hash: string }>): Plug
 			res.setHeader(name, value);
 		}
 	};
+	const redirectLegacyRead = (
+		req: { url?: string },
+		res: { statusCode: number; setHeader(name: string, value: string): void; end(): void }
+	): boolean => {
+		const url = req.url;
+		if (!url || !/^\/read\/?(?:\?|$)/.test(url)) return false;
+		const queryIndex = url.indexOf('?');
+		const query = queryIndex >= 0 ? url.slice(queryIndex) : '';
+		res.statusCode = 308;
+		res.setHeader('Location', `/play${query}`);
+		res.end();
+		return true;
+	};
 	// Serve versioned core URLs from the single committed static copy.
 	const rewriteCoreRequest = (req: { url?: string }) => {
 		for (const core of cores) {
@@ -75,6 +88,7 @@ function crossOriginIsolation(cores: Array<{ dir: string; hash: string }>): Plug
 		configureServer(server) {
 			server.middlewares.use((req, res, next) => {
 				isolation(res);
+				if (redirectLegacyRead(req, res)) return;
 				rewriteCoreRequest(req);
 				// Core files are unversioned on disk; never let the dev browser keep
 				// them as immutable across a `core:build`.
@@ -87,6 +101,7 @@ function crossOriginIsolation(cores: Array<{ dir: string; hash: string }>): Plug
 		configurePreviewServer(server) {
 			server.middlewares.use((req, res, next) => {
 				isolation(res);
+				if (redirectLegacyRead(req, res)) return;
 				rewriteCoreRequest(req);
 				// Mirror the production Netlify cache headers so local Lighthouse
 				// audits see the same cache lifetimes. The versioned path makes the
