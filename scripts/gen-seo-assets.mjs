@@ -151,7 +151,7 @@ const ogHtml = `<!doctype html>
 			<div class="pill">100% local · no uploads</div>
 		</header>
 		<h1>See exactly what each encode <span>lost.</span></h1>
-		<p class="sub">Frame-by-frame <b>VMAF</b>, <b>PSNR</b>, <b>SSIM</b>, <b>MS-SSIM</b> and <b>XPSNR</b> — computed entirely in your browser.</p>
+		<p class="sub">Frame-by-frame <b>VMAF</b>, <b>SSIMULACRA2 (fast)</b>, <b>PSNR</b>, <b>SSIM</b>, <b>MS-SSIM</b> and <b>XPSNR</b> — computed entirely in your browser.</p>
 		<section class="chart">
 			<div class="chart-head">
 				<span class="chart-title">PER-FRAME VMAF</span>

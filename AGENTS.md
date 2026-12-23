@@ -6,16 +6,17 @@ Guidance for AI coding agents working in this repository.
 
 FFWetrics is a browser-only video quality metrics tool inspired by FFMetrics. A user drops
 one reference video plus any number of encodes, optionally trims the range, and gets per-frame
-**VMAF**, **PSNR**, **SSIM**, **MS-SSIM** and **XPSNR**. Everything runs locally in the browser; there is
-no backend, no upload and no analytics.
+**VMAF**, **SSIMULACRA2 (fast)**, **PSNR**, **SSIM**, **MS-SSIM** and **XPSNR**. Everything
+runs locally in the browser; there is no backend, no upload and no analytics.
 
 - Stack: SvelteKit 3, Svelte 5 (runes), TypeScript (strict), Vite 8, Tailwind CSS 4,
   Vitest, Playwright.
 - Rendering: static SPA (`adapter-static`, `prerender = true`, `ssr = false`).
 - Package manager: `pnpm` (do not use npm/yarn to install).
 - Metrics core: a committed Emscripten/WebAssembly build of FFmpeg 9.0.3 +
-  libvmaf 3.2.0 + dav1d 1.5.5 with pthreads. dav1d is the software AV1 decoder; FFmpeg 9's
-  native `av1` decoder only wraps hardware acceleration and must not be enabled.
+  libvmaf 3.2.0 + dav1d 1.5.5 + fssimu2 0.2.0 (compiled with Zig 0.16.0) with pthreads.
+  dav1d is the software AV1 decoder; FFmpeg 9's native `av1` decoder only wraps hardware
+  acceleration and must not be enabled.
 
 Read `README.md` for the user-facing description and `core/Dockerfile` for exact core
 build flags.
@@ -85,9 +86,12 @@ src/
       read.worker.ts      reader worker: probe + pull video/audio frames from the reader core
     components/           Svelte 5 components (EncodingFidelity, ReadSection, CompatPlayer, etc.)
 core/
-  Dockerfile              Emscripten build of FFmpeg + dav1d + libvmaf + bridge
+  Dockerfile              Emscripten build of FFmpeg + dav1d + libvmaf + fssimu2 + bridge
   src/fw_core.cpp         C++ bridge: fw_probe, fw_analyze, fw_set_cancel_ptr
   src/xpsnr.c / xpsnr.h   XPSNR port of FFmpeg vf_xpsnr (8-bit YUV 4:2:0, LGPL-2.1+)
+  src/ssimu2_bridge.zig   Zig C ABI around fssimu2 with a reusable per-run workspace
+  src/ssimu2_bridge.h     C ABI header for the SSIMULACRA2 bridge
+  src/fssimu2/            vendored unmodified fssimu2 0.2.0 sources (Apache-2.0)
   read/Dockerfile         Emscripten build of the selective FFmpeg reader core
   read/src/reader.cpp     pull API: probe, seek, next video frame (NV12), next audio chunk (f32)
   emscripten-cross.ini    meson cross file for libvmaf and dav1d
@@ -127,6 +131,17 @@ Import shared code through the `#lib/*` alias (e.g. `import { formatBytes } from
   decoded frame even when `frameStep` skips reporting, while only reported frames enter the
   pooled average. `xpsnr_frame` operates on arbitrary strides and clamps edge reads for odd
   dimensions; keep the constants and weighting rules aligned with FFmpeg 9.0.3 `vf_xpsnr.c`.
+- SSIMULACRA2 (fast) is not an upstream libvmaf feature: `core/src/ssimu2_bridge.zig` wraps the
+  vendored fssimu2 0.2.0 implementation with one reusable workspace per run, and `fw_core.cpp`
+  converts each reported frame's scaled 8-bit YUV 4:2:0 picture to packed sRGB RGB24 through
+  `libswscale` using the stream matrix/range (defaulting to BT.709 limited). It is a fast
+  derivative, not numerically identical to reference SSIMULACRA2; 100 = identical and scores may
+  be negative. It is stateless, so only frames reported by `frameStep` are scored. It is off by
+  default, warns for HDR/wide-gamut input, and is skipped with a notice above ~6 MP because its
+  ~92 bytes/pixel workspace plus RGB buffers (~100 bytes/pixel total) would not safely coexist
+  with libvmaf in the 2 GB WASM heap. Keep the vendored fssimu2 sources unmodified and preserve
+  its LICENSE/NOTICE. `fw_analyze` takes `do_ssimulacra2` immediately after `do_vmaf`; keep the
+  worker and core ABI in sync.
 - MS-SSIM is not a custom port: it registers libvmaf 3.2's built-in `float_ms_ssim`
   extractor (`float_ms_ssim` feature score, luma-only, linear 0-1). It needs at least
   176x176 pixels because of the five Gaussian-window scales; smaller inputs are skipped with
@@ -188,6 +203,11 @@ Import shared code through the `#lib/*` alias (e.g. `import { formatBytes } from
   SSE/weight arrays; at 4K that is ~17 MB of history, so keep it out of the always-allocated
   path. The worker and `fw_analyze` signature changed together; never mix a stale core build
   with the current worker.
+- SSIMULACRA2 workspace state is allocated only when `do_ssimulacra2` is set and freed after
+  the decode loop, before scoring/JSON; on top of its ~92 bytes/pixel it adds two RGB24 buffers
+  (6 bytes/pixel). Keep it opt-in and keep the ~6 MP safety guard (above ~100 bytes/pixel * 6 MP
+  plus libvmaf would risk a 2 GB heap abort at 4K). Also keep the YUV→RGB range convention
+  aligned with FFmpeg: `sws_setColorspaceDetails` takes 1 = full/JPEG, 0 = limited/MPEG.
 - MS-SSIM (`float_ms_ssim`) holds two float luma planes per extractor context plus temporary
   downsampled float images (~10.7 bytes per pixel per in-flight frame), so enabling it with
   SSIM adds substantial heap pressure at 1080p and above. It is off by default; watch the

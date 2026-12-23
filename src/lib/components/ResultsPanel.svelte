@@ -31,6 +31,7 @@
 		{ key: 'decodeRefMs', label: 'Decode reference' },
 		{ key: 'decodeDistMs', label: 'Decode encoded' },
 		{ key: 'scaleMs', label: 'Convert to YUV 4:2:0' },
+		{ key: 'ssimulacra2Ms', label: 'Compute SSIMULACRA2' },
 		{ key: 'xpsnrMs', label: 'Compute XPSNR' },
 		{ key: 'fetchWaitMs', label: 'Wait for VMAF pool' },
 		{ key: 'enqueueMs', label: 'Queue VMAF frames' },

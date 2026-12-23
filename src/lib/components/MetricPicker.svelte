@@ -21,6 +21,7 @@
 			{disabled}
 			data-metric={metric.key}
 			style={`--metric-color: ${metric.color}`}
+			title={metric.description}
 			onclick={() => ontoggle(metric.key)}
 			aria-pressed={metrics[metric.key]}
 		>

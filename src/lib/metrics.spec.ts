@@ -12,10 +12,19 @@ import {
 import type { AnalysisResult, AnalysisTiming, FrameMetric, MediaItem, RunState } from './types';
 
 const frames: FrameMetric[] = [
-	{ i: 0, t: 0, vmaf: 90, psnr: 40, ssim: 0.98, msssim: 0.99, xpsnr: 45.5 },
-	{ i: 1, t: 0.04, vmaf: 80, psnr: 38, ssim: 0.96, msssim: 0.97, xpsnr: 42.25 },
-	{ i: 2, t: 0.08, vmaf: 100, psnr: 42, ssim: 0.99, msssim: 0.995, xpsnr: 48.0 },
-	{ i: 3, t: 0.12, vmaf: null, psnr: null, ssim: null, msssim: null, xpsnr: null }
+	{ i: 0, t: 0, vmaf: 90, ssimulacra2: 85.5, psnr: 40, ssim: 0.98, msssim: 0.99, xpsnr: 45.5 },
+	{ i: 1, t: 0.04, vmaf: 80, ssimulacra2: 72.25, psnr: 38, ssim: 0.96, msssim: 0.97, xpsnr: 42.25 },
+	{ i: 2, t: 0.08, vmaf: 100, ssimulacra2: 94.0, psnr: 42, ssim: 0.99, msssim: 0.995, xpsnr: 48.0 },
+	{
+		i: 3,
+		t: 0.12,
+		vmaf: null,
+		ssimulacra2: null,
+		psnr: null,
+		ssim: null,
+		msssim: null,
+		xpsnr: null
+	}
 ];
 
 function result(overrides: Partial<AnalysisResult> = {}): AnalysisResult {
@@ -48,6 +57,7 @@ function result(overrides: Partial<AnalysisResult> = {}): AnalysisResult {
 			container: 'mov,mp4'
 		},
 		model: 'vmaf_v0.6.1',
+		ssimulacra2Backend: 'fssimu2-0.2.0 (fast derivative)',
 		start: 0,
 		end: 10,
 		frameStep: 1,
@@ -120,16 +130,54 @@ describe('worstFrame', () => {
 describe('selectedMetrics', () => {
 	it('returns only enabled metric keys in canonical order', () => {
 		expect(
-			selectedMetrics({ vmaf: false, psnr: true, ssim: true, msssim: true, xpsnr: true })
+			selectedMetrics({
+				vmaf: false,
+				ssimulacra2: false,
+				psnr: true,
+				ssim: true,
+				msssim: true,
+				xpsnr: true
+			})
 		).toEqual(['psnr', 'ssim', 'msssim', 'xpsnr']);
 		expect(
-			selectedMetrics({ vmaf: true, psnr: false, ssim: false, msssim: false, xpsnr: false })
-		).toEqual(['vmaf']);
+			selectedMetrics({
+				vmaf: true,
+				ssimulacra2: true,
+				psnr: false,
+				ssim: false,
+				msssim: false,
+				xpsnr: false
+			})
+		).toEqual(['vmaf', 'ssimulacra2']);
 		expect(
-			selectedMetrics({ vmaf: false, psnr: false, ssim: false, msssim: true, xpsnr: false })
+			selectedMetrics({
+				vmaf: false,
+				ssimulacra2: true,
+				psnr: false,
+				ssim: false,
+				msssim: false,
+				xpsnr: false
+			})
+		).toEqual(['ssimulacra2']);
+		expect(
+			selectedMetrics({
+				vmaf: false,
+				ssimulacra2: false,
+				psnr: false,
+				ssim: false,
+				msssim: true,
+				xpsnr: false
+			})
 		).toEqual(['msssim']);
 		expect(
-			selectedMetrics({ vmaf: false, psnr: false, ssim: false, msssim: false, xpsnr: true })
+			selectedMetrics({
+				vmaf: false,
+				ssimulacra2: false,
+				psnr: false,
+				ssim: false,
+				msssim: false,
+				xpsnr: true
+			})
 		).toEqual(['xpsnr']);
 	});
 });
@@ -143,6 +191,7 @@ describe('buildSummaryExport', () => {
 		decodeRefMs: 200,
 		decodeDistMs: 250,
 		scaleMs: 40,
+		ssimulacra2Ms: 120,
 		xpsnrMs: 0,
 		fetchWaitMs: 300,
 		enqueueMs: 5,
@@ -163,15 +212,17 @@ describe('buildSummaryExport', () => {
 			start: 0,
 			end: 10,
 			frameStep: 2,
-			metrics: ['vmaf']
+			metrics: ['vmaf', 'ssimulacra2']
 		});
 
 		expect(summary.settings.frameStep).toBe(2);
-		expect(summary.settings.metrics).toEqual(['vmaf']);
+		expect(summary.settings.metrics).toEqual(['vmaf', 'ssimulacra2']);
+		expect(summary.settings.ssimulacra2Backend).toBe('fssimu2-0.2.0 (fast derivative)');
 		expect(summary.runs[0]).toMatchObject({
 			name: 'encoded.mp4',
 			status: 'done',
 			model: 'vmaf_v0.6.1',
+			ssimulacra2Backend: 'fssimu2-0.2.0 (fast derivative)',
 			frames: 4,
 			decodedFrames: 4,
 			frameStep: 1,
@@ -223,13 +274,29 @@ describe('toCsv', () => {
 		};
 		const csv = toCsv(source, items, runs);
 		const lines = csv.split('\n');
-		expect(lines[0]).toContain('run,frame,time_seconds,vmaf,psnr,ssim,msssim,xpsnr');
+		expect(lines[0]).toContain(
+			'run,frame,time_seconds,vmaf,ssimulacra2_fast,psnr,ssim,msssim,xpsnr'
+		);
 		expect(lines).toHaveLength(5);
 		expect(lines[1]).toBe(
-			'"encode ""one"".mp4",0,0.0000,90,40,0.98,0.99,45.5,my source.mp4,1920,1080,1280,720'
+			'"encode ""one"".mp4",0,0.0000,90,85.5,40,0.98,0.99,45.5,my source.mp4,1920,1080,1280,720'
 		);
-		expect(lines[2]).toContain('1,0.0400,80,38,0.96,0.97,42.25,');
-		expect(lines[4]).toContain('3,0.1200,,,,,,');
+		expect(lines[2]).toContain('1,0.0400,80,72.25,38,0.96,0.97,42.25,');
+		expect(lines[4]).toContain('3,0.1200,,,,,,,');
+	});
+});
+
+describe('ssimulacra2 stats', () => {
+	it('reads the fast SSIMULACRA2 column and supports negative scores', () => {
+		const stats = statsFor(result(), 'ssimulacra2');
+		expect(stats.count).toBe(3);
+		expect(stats.min).toBe(72.25);
+		expect(stats.max).toBe(94);
+		expect(stats.mean).toBeCloseTo((85.5 + 72.25 + 94) / 3, 6);
+		expect(worstFrame(result(), 'ssimulacra2')?.i).toBe(1);
+		expect(statsFor(result({ frames: [{ ...frames[0], ssimulacra2: -12.5 }] }), 'ssimulacra2').min).toBe(
+			-12.5
+		);
 	});
 });
 

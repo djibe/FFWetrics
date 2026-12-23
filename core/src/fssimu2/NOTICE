@@ -1,0 +1,12 @@
+Vendored fssimu2 SSIMULACRA2 sources
+====================================
+
+Files in this directory (ssimulacra2.zig, linearlight.zig, err_map.zig) are
+copied unmodified from:
+
+  https://github.com/gianni-rosato/fssimu2
+  tag 0.2.0 (commit 9883fc89c5bd2c647abe788fa29e44247d9f69d3)
+
+They are licensed under the Apache License 2.0; see LICENSE in this directory.
+FFWetrics links them through src/ssimu2_bridge.zig and presents the metric as a
+fast SSIMULACRA2 derivative, not as the reference Cloudinary implementation.

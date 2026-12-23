@@ -4,7 +4,7 @@
 //
 // The core exposes a small blocking API to the browser worker:
 //   fw_probe(path) -> JSON
-//   fw_analyze(ref, dist, start, end, vmaf, psnr, ssim, msssim, xpsnr, model, step, threads) -> JSON
+//   fw_analyze(ref, dist, start, end, vmaf, ssimulacra2, psnr, ssim, msssim, xpsnr, model, step, threads) -> JSON
 //   fw_set_cancel_ptr(ptr)
 //
 // Frames are decoded, scaled, and fed to libvmaf without writing temporary
@@ -23,6 +23,7 @@ extern "C" {
 #include <libavutil/error.h>
 #include <libavutil/imgutils.h>
 #include <libavutil/pixdesc.h>
+#include <libavutil/pixfmt.h>
 #include <libswscale/swscale.h>
 #include <libvmaf/libvmaf.h>
 }
@@ -38,6 +39,7 @@ extern "C" {
 #include <string>
 #include <vector>
 
+#include "ssimu2_bridge.h"
 #include "xpsnr.h"
 
 // ---------------------------------------------------------------------------
@@ -131,6 +133,10 @@ struct VideoInfo {
     std::string codec;
     std::string pixel_format;
     std::string color_range;
+    int color_range_code = AVCOL_RANGE_UNSPECIFIED;
+    int color_space_code = AVCOL_SPC_UNSPECIFIED;
+    int color_transfer_code = AVCOL_TRC_UNSPECIFIED;
+    int color_primaries_code = AVCOL_PRI_UNSPECIFIED;
     std::string container;
 };
 
@@ -194,6 +200,10 @@ static bool probe_file(const std::string &path, VideoInfo &info, std::string &er
     info.pixel_format = pix_fmt_name ? pix_fmt_name : "unknown";
     const char *range_name = av_color_range_name(codecpar->color_range);
     info.color_range = range_name ? range_name : "unknown";
+    info.color_range_code = codecpar->color_range;
+    info.color_space_code = codecpar->color_space;
+    info.color_transfer_code = codecpar->color_trc;
+    info.color_primaries_code = codecpar->color_primaries;
     info.container = fmt->iformat && fmt->iformat->name ? fmt->iformat->name : "unknown";
 
     avformat_close_input(&fmt);
@@ -441,6 +451,81 @@ static SwsContext *make_sws(int src_w, int src_h, int src_format, int dst_w, int
                           nullptr, nullptr);
 }
 
+static int sws_colorspace_from_av(int colorspace) {
+    switch (colorspace) {
+    case AVCOL_SPC_BT709:
+        return SWS_CS_ITU709;
+    case AVCOL_SPC_FCC:
+        return SWS_CS_FCC;
+    case AVCOL_SPC_BT470BG:
+    case AVCOL_SPC_SMPTE170M:
+        return SWS_CS_ITU601;
+    case AVCOL_SPC_SMPTE240M:
+        return SWS_CS_SMPTE240M;
+    case AVCOL_SPC_BT2020_NCL:
+    case AVCOL_SPC_BT2020_CL:
+        return SWS_CS_BT2020;
+    default:
+        return SWS_CS_ITU709;
+    }
+}
+
+// Convert the scaled 8-bit YUV 4:2:0 frame to packed RGB24 for SSIMULACRA2.
+// Use the stream matrix/range when signalled, otherwise default to BT.709
+// limited range as required by the metric's sRGB input convention.
+static SwsContext *make_rgb_sws(int width, int height, int colorspace, int color_range) {
+    SwsContext *ctx = sws_getContext(width, height, AV_PIX_FMT_YUV420P, width, height,
+                                     AV_PIX_FMT_RGB24, SWS_BILINEAR, nullptr, nullptr, nullptr);
+    if (!ctx) {
+        return nullptr;
+    }
+    const int coefficients = sws_colorspace_from_av(colorspace);
+    const int *table = sws_getCoefficients(coefficients);
+    const int src_range = color_range == AVCOL_RANGE_JPEG ? 1 : 0;
+    sws_setColorspaceDetails(ctx, table, src_range, table, 0, 0, 1 << 16, 1 << 16);
+    return ctx;
+}
+
+static int frame_colorspace(const AVFrame *frame, const VideoInfo &info) {
+    return frame->colorspace != AVCOL_SPC_UNSPECIFIED ? frame->colorspace : info.color_space_code;
+}
+
+static int frame_color_range(const AVFrame *frame, const VideoInfo &info) {
+    return frame->color_range != AVCOL_RANGE_UNSPECIFIED ? frame->color_range
+                                                         : info.color_range_code;
+}
+
+static bool is_hdr_or_wide_gamut(const VideoInfo &info) {
+    if (info.color_primaries_code == AVCOL_PRI_BT2020) {
+        return true;
+    }
+    if (info.color_transfer_code == AVCOL_TRC_SMPTE2084 ||
+        info.color_transfer_code == AVCOL_TRC_ARIB_STD_B67 ||
+        info.color_transfer_code == AVCOL_TRC_BT2020_10 ||
+        info.color_transfer_code == AVCOL_TRC_BT2020_12) {
+        return true;
+    }
+    return info.color_space_code == AVCOL_SPC_BT2020_NCL ||
+           info.color_space_code == AVCOL_SPC_BT2020_CL;
+}
+
+static bool ensure_rgb_sws(SwsContext *&ctx, int &last_colorspace, int &last_range, int width,
+                           int height, const AVFrame *frame, const VideoInfo &info) {
+    const int colorspace = frame_colorspace(frame, info);
+    const int color_range = frame_color_range(frame, info);
+    if (ctx && last_colorspace == colorspace && last_range == color_range) {
+        return true;
+    }
+    if (ctx) {
+        sws_freeContext(ctx);
+        ctx = nullptr;
+    }
+    ctx = make_rgb_sws(width, height, colorspace, color_range);
+    last_colorspace = colorspace;
+    last_range = color_range;
+    return ctx != nullptr;
+}
+
 // The core's heap can grow to 2 GB (see core/Dockerfile). libvmaf allocates
 // its feature buffers per thread at the source resolution, so peak memory
 // scales with pixel count x thread count. Up to 1080p uses the 8-thread pool,
@@ -471,10 +556,10 @@ static int thread_budget(const VideoInfo &ref, const VideoInfo &dist) {
 }
 
 static std::string fw_analyze_inner(std::string ref_path, std::string dist_path, double start,
-                                    double end, bool do_vmaf, bool do_psnr, bool do_ssim,
-                                    bool do_msssim, bool do_xpsnr, std::string model_name,
-                                    int frame_step, int n_threads) {
-    if (!do_vmaf && !do_psnr && !do_ssim && !do_msssim && !do_xpsnr) {
+                                    double end, bool do_vmaf, bool do_ssimulacra2, bool do_psnr,
+                                    bool do_ssim, bool do_msssim, bool do_xpsnr,
+                                    std::string model_name, int frame_step, int n_threads) {
+    if (!do_vmaf && !do_ssimulacra2 && !do_psnr && !do_ssim && !do_msssim && !do_xpsnr) {
         return error_json("Select at least one metric");
     }
 
@@ -557,6 +642,36 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
     }
     if (ref_info.color_range != dist_info.color_range) {
         warnings.push_back("Color range differs between reference and encoded video.");
+    }
+
+    bool ssimu2_enabled = do_ssimulacra2;
+    if (do_ssimulacra2) {
+        warnings.push_back(
+            "SSIMULACRA2 (fast) uses the fssimu2 derivative and is not numerically identical to "
+            "reference SSIMULACRA2.");
+        if (is_hdr_or_wide_gamut(ref_info) || is_hdr_or_wide_gamut(dist_info)) {
+            warnings.push_back(
+                "SSIMULACRA2 (fast) converts the 8-bit YUV frames to RGB using SDR colour metadata; "
+                "HDR or wide-gamut input is approximated.");
+        }
+        // The fssimu2 Workspace holds ~92 bytes/pixel (two f16 frame pairs plus
+        // 20 f32 work planes), and the two RGB24 buffers add 6 bytes/pixel.
+        // Above ~6 MP that no longer safely coexists with libvmaf inside the
+        // 2 GB WASM heap, so skip the metric with a notice instead of risking
+        // an abort mid-run.
+        const double ref_pixels = static_cast<double>(ref_info.width) * ref_info.height;
+        const double ssimu2_bytes = ref_pixels * 100.0;
+        const double kSsimu2MaxPixels = 6.0e6;
+        if (ref_pixels > kSsimu2MaxPixels) {
+            ssimu2_enabled = false;
+            std::ostringstream warning;
+            warning << "SSIMULACRA2 (fast) is skipped at " << ref_info.width << "x"
+                    << ref_info.height << ": its reusable working buffers need about "
+                    << std::fixed << std::setprecision(0) << (ssimu2_bytes / (1024.0 * 1024.0))
+                    << " MB (~100 bytes per pixel), above the 6 MP safety limit for the 2 GB "
+                       "WebAssembly heap.";
+            warnings.push_back(warning.str());
+        }
     }
 
     // libvmaf's 5-scale MS-SSIM needs a Gaussian window (11 taps) at every
@@ -691,6 +806,29 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
         }
     }
 
+    FwSsimu2Context *ssimu2 = nullptr;
+    SwsContext *ref_rgb_sws = nullptr;
+    SwsContext *dist_rgb_sws = nullptr;
+    int ref_rgb_colorspace = -1;
+    int ref_rgb_range = -1;
+    int dist_rgb_colorspace = -1;
+    int dist_rgb_range = -1;
+    std::vector<uint8_t> ref_rgb;
+    std::vector<uint8_t> dist_rgb;
+    if (ssimu2_enabled) {
+        ssimu2 = fw_ssimu2_open(static_cast<unsigned>(ref_width),
+                                static_cast<unsigned>(ref_height));
+        if (!ssimu2) {
+            ssimu2_enabled = false;
+            warnings.push_back(
+                "SSIMULACRA2 (fast) could not allocate its working buffers; skipped.");
+        } else {
+            const size_t rgb_size = static_cast<size_t>(ref_width) *
+                                    static_cast<size_t>(ref_height) * 3u;
+            ref_rgb.resize(rgb_size);
+            dist_rgb.resize(rgb_size);
+        }
+    }
     SwsContext *ref_sws = nullptr;
     SwsContext *dist_sws = nullptr;
     int ref_sws_format = -1;
@@ -705,6 +843,11 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
     if (xpsnr) {
         xpsnr_frames.reserve(estimated_frames > 0 ? estimated_frames : 1024);
     }
+    // Per-decoded-frame SSIMULACRA2 (NaN for frames skipped by frame_step).
+    std::vector<double> ssimu2_frames;
+    if (ssimu2) {
+        ssimu2_frames.reserve(estimated_frames > 0 ? estimated_frames : 1024);
+    }
 
     int index = 0;
     bool cancelled = false;
@@ -714,6 +857,7 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
     double decode_ref_ms = 0.0;
     double decode_dist_ms = 0.0;
     double scale_ms = 0.0;
+    double ssimu2_ms = 0.0;
     double xpsnr_ms = 0.0;
     double fetch_ms = 0.0;
     double enqueue_ms = 0.0;
@@ -859,6 +1003,66 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
             }
         }
 
+        if (ssimu2) {
+            if ((index % frame_step) == 0) {
+                // SSIMULACRA2 is stateless, so only reported frames need the
+                // RGB conversion and score.
+                const double ssimu2_start = now_ms();
+                if (!ensure_rgb_sws(ref_rgb_sws, ref_rgb_colorspace, ref_rgb_range, ref_width,
+                                    ref_height, ref_frame, ref_info) ||
+                    !ensure_rgb_sws(dist_rgb_sws, dist_rgb_colorspace, dist_rgb_range, ref_width,
+                                    ref_height, dist_frame, dist_info)) {
+                    vmaf_picture_unref(&ref_pic);
+                    vmaf_picture_unref(&dist_pic);
+                    av_frame_free(&ref_frame);
+                    av_frame_free(&dist_frame);
+                    decode_error = true;
+                    error = "Could not create RGB converter for SSIMULACRA2";
+                    break;
+                }
+                const uint8_t *ref_rgb_planes[4] = {
+                    static_cast<const uint8_t *>(ref_pic.data[0]),
+                    static_cast<const uint8_t *>(ref_pic.data[1]),
+                    static_cast<const uint8_t *>(ref_pic.data[2]), nullptr};
+                const uint8_t *dist_rgb_planes[4] = {
+                    static_cast<const uint8_t *>(dist_pic.data[0]),
+                    static_cast<const uint8_t *>(dist_pic.data[1]),
+                    static_cast<const uint8_t *>(dist_pic.data[2]), nullptr};
+                int src_ref_stride[4] = {static_cast<int>(ref_pic.stride[0]),
+                                         static_cast<int>(ref_pic.stride[1]),
+                                         static_cast<int>(ref_pic.stride[2]), 0};
+                int src_dist_stride[4] = {static_cast<int>(dist_pic.stride[0]),
+                                          static_cast<int>(dist_pic.stride[1]),
+                                          static_cast<int>(dist_pic.stride[2]), 0};
+                uint8_t *ref_rgb_dst[4] = {ref_rgb.data(), nullptr, nullptr, nullptr};
+                uint8_t *dist_rgb_dst[4] = {dist_rgb.data(), nullptr, nullptr, nullptr};
+                int rgb_stride[4] = {ref_width * 3, 0, 0, 0};
+                sws_scale(ref_rgb_sws, ref_rgb_planes, src_ref_stride, 0, ref_height, ref_rgb_dst,
+                          rgb_stride);
+                sws_scale(dist_rgb_sws, dist_rgb_planes, src_dist_stride, 0, ref_height,
+                          dist_rgb_dst, rgb_stride);
+
+                double ssimu2_score = 0.0;
+                const int sret =
+                    fw_ssimu2_score(ssimu2, ref_rgb.data(), dist_rgb.data(),
+                                    static_cast<unsigned>(ref_width),
+                                    static_cast<unsigned>(ref_height), &ssimu2_score);
+                ssimu2_ms += now_ms() - ssimu2_start;
+                if (sret != FW_SSIMU2_OK) {
+                    vmaf_picture_unref(&ref_pic);
+                    vmaf_picture_unref(&dist_pic);
+                    av_frame_free(&ref_frame);
+                    av_frame_free(&dist_frame);
+                    decode_error = true;
+                    error = "Could not compute SSIMULACRA2";
+                    break;
+                }
+                ssimu2_frames.push_back(ssimu2_score);
+            } else {
+                ssimu2_frames.push_back(std::nan(""));
+            }
+        }
+
         frame_times.push_back(ref_reader.timestamp(ref_frame));
 
         const double enqueue_start = now_ms();
@@ -891,6 +1095,12 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
 
     if (ref_sws) sws_freeContext(ref_sws);
     if (dist_sws) sws_freeContext(dist_sws);
+    if (ref_rgb_sws) sws_freeContext(ref_rgb_sws);
+    if (dist_rgb_sws) sws_freeContext(dist_rgb_sws);
+    if (ssimu2) {
+        fw_ssimu2_close(ssimu2);
+        ssimu2 = nullptr;
+    }
 
     // Flush the feature extractors. With n_threads > 1, per-frame scores only
     // become available after this point.
@@ -933,10 +1143,15 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
 
             const double score_start = now_ms();
             double vmaf_score = std::nan("");
+            double ssimu2_score = std::nan("");
             double psnr_score = std::nan("");
             double ssim_score = std::nan("");
             double msssim_score = std::nan("");
             double xpsnr_score = std::nan("");
+
+            if (!ssimu2_frames.empty() && i < static_cast<int>(ssimu2_frames.size())) {
+                ssimu2_score = ssimu2_frames[static_cast<size_t>(i)];
+            }
 
             if (!xpsnr_frames.empty() && i < static_cast<int>(xpsnr_frames.size())) {
                 xpsnr_score = xpsnr_frames[static_cast<size_t>(i)];
@@ -991,6 +1206,7 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
             frames << "\"i\":" << i << ",";
             frames << "\"t\":" << json_number(frame_times[i], 4) << ",";
             frames << "\"vmaf\":" << json_number(vmaf_score, 4) << ",";
+            frames << "\"ssimulacra2\":" << json_number(ssimu2_score, 4) << ",";
             frames << "\"psnr\":" << json_number(psnr_score, 4) << ",";
             frames << "\"ssim\":" << json_number(ssim_score, 6) << ",";
             frames << "\"msssim\":" << json_number(msssim_score, 6) << ",";
@@ -1029,12 +1245,16 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
     }
     warnings_json << "]";
 
+    const std::string ssimu2_backend =
+        do_ssimulacra2 ? std::string(fw_ssimu2_version()) + " (fast derivative)" : "";
+
     std::ostringstream result;
     result << "{";
     result << "\"ok\":true,";
     result << "\"ref\":" << video_info_json(ref_info) << ",";
     result << "\"dist\":" << video_info_json(dist_info) << ",";
     result << "\"model\":" << json_string(do_vmaf ? model_name : "") << ",";
+    result << "\"ssimulacra2Backend\":" << json_string(ssimu2_backend) << ",";
     result << "\"start\":" << json_number(start, 4) << ",";
     result << "\"end\":" << json_number(end > 0.0 ? end : ref_info.duration, 4) << ",";
     result << "\"frameStep\":" << frame_step << ",";
@@ -1052,6 +1272,7 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
     result << "\"decodeRefMs\":" << json_number(decode_ref_ms, 2) << ",";
     result << "\"decodeDistMs\":" << json_number(decode_dist_ms, 2) << ",";
     result << "\"scaleMs\":" << json_number(scale_ms, 2) << ",";
+    result << "\"ssimulacra2Ms\":" << json_number(ssimu2_ms, 2) << ",";
     result << "\"xpsnrMs\":" << json_number(xpsnr_ms, 2) << ",";
     result << "\"fetchWaitMs\":" << json_number(fetch_ms, 2) << ",";
     result << "\"enqueueMs\":" << json_number(enqueue_ms, 2) << ",";
@@ -1069,12 +1290,12 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
 }
 
 static std::string fw_analyze(std::string ref_path, std::string dist_path, double start,
-                              double end, bool do_vmaf, bool do_psnr, bool do_ssim,
-                              bool do_msssim, bool do_xpsnr, std::string model_name,
-                              int frame_step, int n_threads) {
+                              double end, bool do_vmaf, bool do_ssimulacra2, bool do_psnr,
+                              bool do_ssim, bool do_msssim, bool do_xpsnr,
+                              std::string model_name, int frame_step, int n_threads) {
     return fw_analyze_inner(std::move(ref_path), std::move(dist_path), start, end, do_vmaf,
-                            do_psnr, do_ssim, do_msssim, do_xpsnr, std::move(model_name),
-                            frame_step, n_threads);
+                            do_ssimulacra2, do_psnr, do_ssim, do_msssim, do_xpsnr,
+                            std::move(model_name), frame_step, n_threads);
 }
 
 // ---------------------------------------------------------------------------
@@ -1095,7 +1316,8 @@ static void fw_set_cancel_ptr(unsigned int ptr) {
 }
 
 static std::string fw_version() {
-    return std::string("FFmpeg ") + av_version_info() + " / libvmaf " + vmaf_version();
+    return std::string("FFmpeg ") + av_version_info() + " / libvmaf " + vmaf_version() +
+           " / " + fw_ssimu2_version();
 }
 
 EMSCRIPTEN_BINDINGS(ffwetrics_core) {

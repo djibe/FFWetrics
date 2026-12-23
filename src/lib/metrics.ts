@@ -23,6 +23,8 @@ export interface MetricDefinition {
 	description: string;
 }
 
+export const SSIMULACRA2_BACKEND = 'fssimu2-0.2.0 (fast derivative)';
+
 export const METRICS: MetricDefinition[] = [
 	{
 		key: 'vmaf',
@@ -34,6 +36,18 @@ export const METRICS: MetricDefinition[] = [
 		min: 0,
 		max: 100,
 		description: 'Netflix perceptual quality model'
+	},
+	{
+		key: 'ssimulacra2',
+		label: 'SSIMULACRA2 (fast)',
+		shortLabel: 'SSIMULACRA2',
+		unit: '',
+		color: 'var(--metric-ssimulacra2)',
+		digits: 2,
+		min: -100,
+		max: 100,
+		description:
+			'Fast SSIMULACRA2 derivative (fssimu2), 100 = identical; not numerically identical to reference SSIMULACRA2'
 	},
 	{
 		key: 'psnr',
@@ -243,6 +257,7 @@ export function toCsv(source: MediaItem | null, encoded: MediaItem[], runStates:
 			'frame',
 			'time_seconds',
 			'vmaf',
+			'ssimulacra2_fast',
 			'psnr',
 			'ssim',
 			'msssim',
@@ -266,6 +281,7 @@ export function toCsv(source: MediaItem | null, encoded: MediaItem[], runStates:
 					frame.i,
 					frame.t.toFixed(4),
 					frame.vmaf ?? '',
+					frame.ssimulacra2 ?? '',
 					frame.psnr ?? '',
 					frame.ssim ?? '',
 					frame.msssim ?? '',
@@ -308,11 +324,13 @@ export interface SummaryExport {
 		end: number;
 		frameStep: number;
 		metrics: MetricKey[];
+		ssimulacra2Backend?: string;
 	};
 	runs: Array<{
 		name: string;
 		status: string;
 		model?: string;
+		ssimulacra2Backend?: string;
 		warnings?: string[];
 		frames?: number;
 		decodedFrames?: number;
@@ -343,6 +361,12 @@ export function buildSummaryExport(
 	runStates: Record<string, RunState>,
 	settings: { start: number; end: number; frameStep: number; metrics: MetricKey[] }
 ): SummaryExport {
+	const backend =
+		settings.metrics.includes('ssimulacra2')
+			? encoded
+					.map((item) => runStates[item.id]?.result?.ssimulacra2Backend)
+					.find((value): value is string => Boolean(value)) ?? SSIMULACRA2_BACKEND
+			: undefined;
 	return {
 		generatedAt: new Date().toISOString(),
 		source: source
@@ -354,7 +378,7 @@ export function buildSummaryExport(
 					duration: source.duration
 				}
 			: null,
-		settings,
+		settings: backend ? { ...settings, ssimulacra2Backend: backend } : settings,
 		runs: encoded.map((item) => {
 			const state = runStates[item.id];
 			const result = state?.result;
@@ -371,6 +395,7 @@ export function buildSummaryExport(
 				name: item.name,
 				status: state?.status ?? 'idle',
 				model: result?.model,
+				ssimulacra2Backend: result?.ssimulacra2Backend || undefined,
 				warnings: result?.warnings,
 				frames: result?.frames.length,
 				decodedFrames: result?.decodedFrames,

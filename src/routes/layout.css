@@ -64,6 +64,7 @@
 	--chart-cursor: rgba(34, 211, 238, 0.6);
 
 	--metric-vmaf: #22d3ee;
+	--metric-ssimulacra2: #e879f9;
 	--metric-psnr: #a78bfa;
 	--metric-ssim: #34d399;
 	--metric-msssim: #f472b6;
@@ -135,6 +136,7 @@
 	--chart-cursor: rgba(8, 145, 178, 0.65);
 
 	--metric-vmaf: #0891b2;
+	--metric-ssimulacra2: #a21caf;
 	--metric-psnr: #7c3aed;
 	--metric-ssim: #059669;
 	--metric-msssim: #db2777;

@@ -1,7 +1,7 @@
 # Builds the FFWetrics metrics core:
 #   FFmpeg 9.0.3 (libavformat/libavcodec/libswscale) + libvmaf 3.2.0
-#   + dav1d 1.5.5 (software AV1) + the XPSNR bridge, compiled to WebAssembly
-#   with pthreads.
+#   + dav1d 1.5.5 (software AV1) + fssimu2 0.2.0 (fast SSIMULACRA2)
+#   + the XPSNR bridge, compiled to WebAssembly with pthreads.
 #
 # Usage (from repo root):
 #   docker build -f core/Dockerfile -t ffwetrics-core core
@@ -133,7 +133,37 @@ RUN cd ffmpeg \
 # ---------------------------------------------------------------------------
 # FFWetrics bridge
 # ---------------------------------------------------------------------------
+
+# Zig 0.16.0 builds the vendored fssimu2 SSIMULACRA2 sources for the
+# wasm32-emscripten target. The tarball is pinned by SHA-256. Install Zig
+# before copying the sources so bridge edits do not re-download the toolchain.
+ARG ZIG_VERSION=0.16.0
+ARG ZIG_SHA256=70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00
+RUN curl -fsSL "https://ziglang.org/download/${ZIG_VERSION}/zig-x86_64-linux-${ZIG_VERSION}.tar.xz" -o /tmp/zig.tar.xz \
+    && echo "${ZIG_SHA256}  /tmp/zig.tar.xz" | sha256sum -c - \
+    && mkdir -p /opt/zig \
+    && tar -xJf /tmp/zig.tar.xz -C /opt/zig --strip-components=1 \
+    && rm /tmp/zig.tar.xz
+
 COPY src /build/src
+
+# Compile the small Zig bridge around the vendored fssimu2 implementation.
+# It is a static object archive linked into the Emscripten module below; the
+# public fssimu2 C ABI is not used because it allocates a fresh workspace on
+# every score. The bridge exposes an open/score/close context that reuses one
+# Workspace across frames.
+RUN /opt/zig/zig build-lib \
+      -target wasm32-emscripten \
+      -OReleaseFast \
+      -mcpu=generic+simd128 \
+      -fPIC \
+      -lc \
+      -I/build/src \
+      --cache-dir /build/zig-cache \
+      --global-cache-dir /build/zig-global \
+      -femit-bin=/build/libfssimu2.a \
+      /build/src/ssimu2_bridge.zig \
+    && ls -lh /build/libfssimu2.a
 
 # Emscripten sizes each pthread stack from STACK_SIZE unless
 # DEFAULT_PTHREAD_STACK_SIZE is set. libvmaf's feature-extractor workers need
@@ -148,6 +178,7 @@ RUN mkdir -p /out \
       -I/opt/vmaf/include \
       /build/src/fw_core.cpp \
       /build/src/xpsnr.c \
+      /build/libfssimu2.a \
       /opt/ffmpeg/lib/libavformat.a \
       /opt/ffmpeg/lib/libavcodec.a \
       /opt/ffmpeg/lib/libswscale.a \

@@ -69,7 +69,12 @@
 	const focusedFrames = $derived(focused?.run.result?.frames ?? []);
 	const focusedFps = $derived(focused?.run.result?.ref.fps ?? 30);
 	const vmafOnly = $derived(
-		app.metrics.vmaf && !app.metrics.psnr && !app.metrics.ssim && !app.metrics.msssim && !app.metrics.xpsnr
+		app.metrics.vmaf &&
+			!app.metrics.ssimulacra2 &&
+			!app.metrics.psnr &&
+			!app.metrics.ssim &&
+			!app.metrics.msssim &&
+			!app.metrics.xpsnr
 	);
 	const accent = $derived.by(() => {
 		const index = app.encoded.findIndex((item) => item.id === focused?.item.id);
@@ -261,7 +266,15 @@
 						class="preset"
 						disabled={app.running || vmafOnly}
 						title="Compute VMAF only (faster)"
-						onclick={() => app.setMetrics({ vmaf: true, psnr: false, ssim: false, msssim: false, xpsnr: false })}
+						onclick={() =>
+							app.setMetrics({
+								vmaf: true,
+								ssimulacra2: false,
+								psnr: false,
+								ssim: false,
+								msssim: false,
+								xpsnr: false
+							})}
 					>
 						VMAF only
 					</button>
@@ -373,9 +386,10 @@
 									class="tab"
 									class:active={app.activeMetric === metric.key}
 									style={`--tab-color: ${metric.color}`}
+									title={metric.description}
 									onclick={() => (app.activeMetric = metric.key)}
 								>
-									{metric.label}
+									{metric.shortLabel}
 								</button>
 							{/each}
 						</div>
@@ -463,7 +477,8 @@
 					<h2>See exactly how much quality each encode lost</h2>
 					<p>
 						Drop a reference video and any number of encodes. FFWetrics decodes both locally, aligns
-						them frame by frame and scores VMAF, PSNR, SSIM, MS-SSIM and XPSNR — no uploads, no server.
+						them frame by frame and scores VMAF, SSIMULACRA2 (fast), PSNR, SSIM, MS-SSIM and XPSNR —
+						no uploads, no server.
 					</p>
 					<ul class="hero-points">
 						<li><span>01</span> Trim the intro/outro without re-encoding</li>

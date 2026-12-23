@@ -88,9 +88,20 @@
 					y:
 						key === 'vmaf'
 							? { range: [0, 100] }
-							: key === 'ssim' || key === 'msssim'
-								? { range: [0, 1] }
-								: { range: (_u, _min, max) => [0, Math.ceil(max / 5) * 5 + 5] }
+							: key === 'ssimulacra2'
+								? {
+										range: (_u, min, max) => {
+											const low = Number.isFinite(min) ? min : 0;
+											const high = Number.isFinite(max) ? max : 100;
+											return [
+												Math.min(0, Math.floor(low / 5) * 5 - 5),
+												Math.max(100, Math.ceil(high / 5) * 5 + 5)
+											];
+										}
+									}
+								: key === 'ssim' || key === 'msssim'
+									? { range: [0, 1] }
+									: { range: (_u, _min, max) => [0, Math.ceil(max / 5) * 5 + 5] }
 				},
 				axes: [
 					{

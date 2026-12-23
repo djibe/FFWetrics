@@ -90,7 +90,8 @@ async function analyse(
 	source = 'source.mp4',
 	frameStep = 1,
 	xpsnr = false,
-	msssim = false
+	msssim = false,
+	ssimulacra2 = false
 ): Promise<void> {
 	// The core reports the WASM heap size in every result. Record it so tests
 	// can assert that memory stays bounded instead of growing per frame.
@@ -139,6 +140,10 @@ async function analyse(
 
 	if (msssim) {
 		await page.locator('[data-metric="msssim"]').click();
+	}
+
+	if (ssimulacra2) {
+		await page.locator('[data-metric="ssimulacra2"]').click();
 	}
 
 	// The only remaining file input is the encoded-video dropzone.
@@ -330,6 +335,54 @@ test('scores luma MS-SSIM when enabled', async ({ page }) => {
 	expect(lines[1]).toContain('0.968995');
 });
 
+test('scores SSIMULACRA2 (fast) when enabled and labels the backend', async ({ page }) => {
+	test.setTimeout(300_000);
+
+	await analyse(page, 'encoded.mp4', 'source.mp4', 1, false, false, true);
+
+	await expect(page.locator('.alert')).toHaveCount(0);
+
+	// Picker and summary columns follow the canonical order: VMAF, then
+	// SSIMULACRA2 immediately after it.
+	const pickerOrder = await page
+		.locator('.picker .option')
+		.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-metric')));
+	expect(pickerOrder).toEqual(['vmaf', 'ssimulacra2', 'psnr', 'ssim', 'msssim', 'xpsnr']);
+
+	const means = await metricMeans(page);
+	expect(means).toHaveLength(4);
+	for (const value of means) {
+		expect(Number.isFinite(value)).toBe(true);
+	}
+	// SSIMULACRA2 is not a 0-100 percentage: scores may be negative on heavy
+	// compression, and 100 is only reached by identical frames.
+	expect(means[1]).toBeLessThan(100);
+
+	await expect(page.locator('.warnings')).toContainText('not numerically identical');
+	await expect(page.locator('details.diagnostics')).toContainText('Compute SSIMULACRA2');
+	await expect(page.locator('.scores')).toContainText('SSIMULACRA2');
+
+	const csv = page.waitForEvent('download');
+	await page.getByRole('button', { name: /per-frame csv/i }).click();
+	const csvPath = await (await csv).path();
+	expect(csvPath).not.toBeNull();
+	if (!csvPath) throw new Error('CSV download has no local path');
+	const lines = (await readFile(csvPath, 'utf8')).split('\n');
+	expect(lines[0]).toContain('time_seconds,vmaf,ssimulacra2_fast,psnr,ssim,msssim,xpsnr');
+
+	const json = page.waitForEvent('download');
+	await page.getByRole('button', { name: /summary json/i }).click();
+	const summaryPath = await (await json).path();
+	expect(summaryPath).not.toBeNull();
+	if (!summaryPath) throw new Error('summary download has no local path');
+	const summary = JSON.parse(await readFile(summaryPath, 'utf8')) as {
+		settings: { ssimulacra2Backend?: string };
+		runs: Array<{ ssimulacra2Backend?: string }>;
+	};
+	expect(summary.settings.ssimulacra2Backend).toContain('fssimu2');
+	expect(summary.runs[0]?.ssimulacra2Backend).toContain('fssimu2');
+});
+
 test('skips MS-SSIM with a notice below 176x176', async ({ page }) => {
 	test.setTimeout(300_000);
 
@@ -367,12 +420,14 @@ test('samples every Nth frame and reports the interval', async ({ page }) => {
 	await expect(page.locator('.results .head p')).toContainText('every 3rd frame');
 });
 
-test('VMAF only preset disables PSNR, SSIM, MS-SSIM and XPSNR', async ({ page }) => {
+test('VMAF only preset disables SSIMULACRA2, PSNR, SSIM, MS-SSIM and XPSNR', async ({ page }) => {
 	await page.goto('/');
 
 	await expect(page.locator('[data-metric="vmaf"]')).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.locator('[data-metric="ssimulacra2"]')).toHaveAttribute('aria-pressed', 'false');
 	await expect(page.locator('[data-metric="msssim"]')).toHaveAttribute('aria-pressed', 'false');
 	await expect(page.locator('[data-metric="xpsnr"]')).toHaveAttribute('aria-pressed', 'false');
+	await page.locator('[data-metric="ssimulacra2"]').click();
 	await page.locator('[data-metric="msssim"]').click();
 	await page.locator('[data-metric="xpsnr"]').click();
 
@@ -380,6 +435,7 @@ test('VMAF only preset disables PSNR, SSIM, MS-SSIM and XPSNR', async ({ page })
 	await preset.click();
 
 	await expect(page.locator('[data-metric="vmaf"]')).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.locator('[data-metric="ssimulacra2"]')).toHaveAttribute('aria-pressed', 'false');
 	await expect(page.locator('[data-metric="psnr"]')).toHaveAttribute('aria-pressed', 'false');
 	await expect(page.locator('[data-metric="ssim"]')).toHaveAttribute('aria-pressed', 'false');
 	await expect(page.locator('[data-metric="msssim"]')).toHaveAttribute('aria-pressed', 'false');

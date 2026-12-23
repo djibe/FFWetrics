@@ -440,7 +440,7 @@
 		<div class="toolbar-right">
 			<div class="scores">
 				{#each activeDefinitions as metric (metric.key)}
-					<span class="score" style={`--score-color: ${metric.color}`}>
+					<span class="score" style={`--score-color: ${metric.color}`} title={metric.description}>
 						<span class="score-label">{metric.shortLabel}</span>
 						<span class="score-value mono">
 							{formatMetricValue(frame ? frame[metric.key] : null, metric.digits)}

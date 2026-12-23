@@ -159,10 +159,13 @@ try {
 		await page.locator('#frame-step').selectOption(String(frameStep));
 	}
 
-	for (const key of ['vmaf', 'psnr', 'ssim', 'msssim', 'xpsnr']) {
+	for (const key of ['vmaf', 'ssimulacra2', 'psnr', 'ssim', 'msssim', 'xpsnr']) {
 		const button = page.locator(`[data-metric="${key}"]`);
 		const pressed = (await button.getAttribute('aria-pressed')) === 'true';
-		const wanted = metricsMode === 'all' ? key !== 'xpsnr' && key !== 'msssim' : key === 'vmaf';
+		const wanted =
+			metricsMode === 'all'
+				? key !== 'xpsnr' && key !== 'msssim' && key !== 'ssimulacra2'
+				: key === 'vmaf';
 		if (pressed !== wanted) await button.click();
 	}
 
@@ -200,6 +203,7 @@ try {
 			totalMs: timing.totalMs,
 			decodeMs: timing.decodeRefMs + timing.decodeDistMs,
 			scaleMs: timing.scaleMs,
+			ssimulacra2Ms: timing.ssimulacra2Ms,
 			waitMs: timing.fetchWaitMs,
 			flushMs: timing.flushMs,
 			scoreMs: timing.scoreMs + timing.jsonMs,
@@ -224,6 +228,7 @@ try {
 		totalMs: median(timed.map((timing) => timing.totalMs)),
 		decodeMs: median(timed.map((timing) => timing.decodeRefMs + timing.decodeDistMs)),
 		scaleMs: median(timed.map((timing) => timing.scaleMs)),
+		ssimulacra2Ms: median(timed.map((timing) => timing.ssimulacra2Ms)),
 		waitMs: median(timed.map((timing) => timing.fetchWaitMs)),
 		flushMs: median(timed.map((timing) => timing.flushMs)),
 		scoreMs: median(timed.map((timing) => timing.scoreMs + timing.jsonMs)),
@@ -236,6 +241,9 @@ try {
 	console.log(`  total:  ${fmtMs(summaryRow.totalMs)}`);
 	console.log(`  decode: ${fmtMs(summaryRow.decodeMs)}`);
 	console.log(`  scale:  ${fmtMs(summaryRow.scaleMs)}`);
+	if (summaryRow.ssimulacra2Ms > 0) {
+		console.log(`  ssim2:  ${fmtMs(summaryRow.ssimulacra2Ms)}`);
+	}
 	console.log(`  wait:   ${fmtMs(summaryRow.waitMs)}`);
 	console.log(`  flush:  ${fmtMs(summaryRow.flushMs)}`);
 	console.log(`  score:  ${fmtMs(summaryRow.scoreMs)}`);
