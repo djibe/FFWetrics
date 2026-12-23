@@ -158,9 +158,9 @@
 				</thead>
 				<tbody>
 					{#each completed as entry (entry.item.id)}
-						{@const stats = metrics.map((metric) => metricStats(entry.run, metric.key))}
+						{const stats = $derived(metrics.map((metric) => metricStats(entry.run, metric.key)))}
 						<tr
-							class:focused={focusedId === entry.item.id}
+							class={{ focused: focusedId === entry.item.id }}
 							onclick={() => onfocus(entry.item.id)}
 						>
 							<td class="run-col">
@@ -204,7 +204,7 @@
 		{/if}
 
 		{#if diagnostics}
-			{@const diag = diagnostics}
+			{const diag = $derived(diagnostics)}
 			<details class="diagnostics">
 				<summary>
 					<span class="diag-title"><Timer size={13} /><span>Run details</span></span>
@@ -236,7 +236,7 @@
 							</li>
 						{/each}
 						{#if otherMs >= 1}
-							{@const otherShare = pct(otherMs, diag.timing.totalMs)}
+							{const otherShare = $derived(pct(otherMs, diag.timing.totalMs))}
 							<li>
 								<span class="diag-label">Other</span>
 								<span class="diag-value mono">

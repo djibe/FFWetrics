@@ -385,8 +385,7 @@
 							{#each app.availableMetrics as metric (metric.key)}
 								<button
 									type="button"
-									class="tab"
-									class:active={app.activeMetric === metric.key}
+									class={['tab', { active: app.activeMetric === metric.key }]}
 									style={`--tab-color: ${metric.color}`}
 									title={metric.description}
 									onclick={() => (app.activeMetric = metric.key)}
@@ -401,8 +400,7 @@
 						{#each series as entry, index (entry.id)}
 							<button
 								type="button"
-								class="legend-item"
-								class:active={focused?.item.id === entry.id}
+								class={['legend-item', { active: focused?.item.id === entry.id }]}
 								onclick={() => app.focusRun(entry.id)}
 							>
 								<span class="dot" style={`background: ${entry.color}`}></span>

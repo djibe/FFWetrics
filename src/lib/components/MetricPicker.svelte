@@ -16,8 +16,7 @@
 	{#each METRICS as metric (metric.key)}
 		<button
 			type="button"
-			class="option"
-			class:active={metrics[metric.key]}
+			class={['option', { active: metrics[metric.key] }]}
 			{disabled}
 			data-metric={metric.key}
 			style={`--metric-color: ${metric.color}`}

@@ -829,8 +829,7 @@
 
 <div class="compat-player" role="region" aria-label="Compatibility player">
 	<div
-		class="stage"
-		class:audio-only={!hasVideo}
+		class={['stage', { 'audio-only': !hasVideo }]}
 		bind:this={stageEl}
 		style={viewportStyle}
 		data-playing={playing}

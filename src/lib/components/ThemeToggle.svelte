@@ -13,11 +13,11 @@
 
 <div class="theme-toggle" role="group" aria-label="Theme">
 	{#each THEME_MODES as mode (mode)}
-		{@const option = OPTIONS[mode]}
-		{@const Icon = option.icon}
+		{const option = $derived(OPTIONS[mode])}
+		{const Icon = $derived(option.icon)}
 		<button
 			type="button"
-			class:active={theme.mode === mode}
+			class={{ active: theme.mode === mode }}
 			aria-pressed={theme.mode === mode}
 			aria-label={option.label}
 			title={option.label}

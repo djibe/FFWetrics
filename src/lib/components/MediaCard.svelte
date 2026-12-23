@@ -35,9 +35,10 @@
 
 <button
 	type="button"
-	class="card"
-	class:focused
-	class:clickable={kind === 'encoded' && run?.status === 'done'}
+	class={[
+		'card',
+		{ focused, clickable: kind === 'encoded' && run?.status === 'done' }
+	]}
 	onclick={() => kind === 'encoded' && run?.status === 'done' && onfocus?.()}
 	style={color ? `--card-accent: ${color}` : undefined}
 >

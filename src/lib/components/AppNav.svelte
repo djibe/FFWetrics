@@ -17,7 +17,7 @@
 	</a>
 
 	<nav class="primary-nav" aria-label="Sections">
-		<a class="nav-item" class:active={playActive} href="/play" aria-current={playActive ? 'page' : undefined}>
+		<a class={['nav-item', { active: playActive }]} href="/play" aria-current={playActive ? 'page' : undefined}>
 			<CirclePlay size={14} strokeWidth={2} />
 			<span>Play</span>
 		</a>
@@ -32,8 +32,7 @@
 			<span class="soon">Soon</span>
 		</button>
 		<a
-			class="nav-item"
-			class:active={fidelityActive}
+			class={['nav-item', { active: fidelityActive }]}
 			href="/"
 			aria-current={fidelityActive ? 'page' : undefined}
 		>

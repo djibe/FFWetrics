@@ -54,10 +54,7 @@
 </script>
 
 <label
-	class="dropzone"
-	class:dragging
-	class:compact
-	class:disabled
+	class={['dropzone', { dragging, compact, disabled }]}
 	ondrop={onDrop}
 	ondragover={onDragOver}
 	ondragleave={onDragLeave}

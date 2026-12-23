@@ -413,8 +413,7 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div
-	class="preview"
-	class:expanded
+	class={['preview', { expanded }]}
 	bind:this={previewRoot}
 	role={expanded ? 'dialog' : undefined}
 	aria-modal={expanded ? 'true' : undefined}
@@ -465,8 +464,7 @@
 	<!-- The stage is a custom pan/zoom surface: it owns pointer gestures and arrow keys. -->
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 	<div
-		class="stage"
-		class:zoomed={zoom > MIN_ZOOM}
+		class={['stage', { zoomed: zoom > MIN_ZOOM }]}
 		bind:this={stage}
 		role="application"
 		aria-label="Frame comparison preview"

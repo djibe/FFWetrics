@@ -201,7 +201,7 @@
 	});
 </script>
 
-<div class="trim" class:disabled>
+<div class={['trim', { disabled }]}>
 	<div class="head">
 		<span class="title">Comparison range</span>
 		<button type="button" class="reset" onclick={onreset} {disabled} title="Use the full video">
@@ -251,9 +251,7 @@
 	<div class="ranges" bind:clientWidth={rangeWidth}>
 		{#if sourceUrl && hasRange}
 			<div
-				class="frame-pop"
-				class:visible
-				class:end={active === 'end'}
+				class={['frame-pop', { visible, end: active === 'end' }]}
 				style={`left: ${previewLeft}px`}
 				aria-hidden="true"
 			>
