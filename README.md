@@ -5,7 +5,8 @@ Browser-only video quality metrics, inspired by [FFMetrics](https://github.com/f
 The purpose of this web app is to measure how much details have been preserved during video encoding, without installing executables.
 
 Drop one reference video and any number of encodes, trim the range you care about, and score
-**VMAF**, **SSIMULACRA2 (fast)**, **PSNR**, **SSIM**, **MS-SSIM** and **XPSNR** frame by frame.
+**VMAF**, **SSIMULACRA2 (fast)**, **Butteraugli**, **PSNR**, **SSIM**, **MS-SSIM** and **XPSNR**
+frame by frame.
 Everything runs locally in the browser — no uploads, no backend, no analytics.
 
 ![FFWetrics](test-media/smoke.png)
@@ -32,13 +33,15 @@ the metrics core, and opening Encoding Fidelity never downloads the reader core.
 
 - **Real metrics, not estimates** — a custom WebAssembly core built from
   **FFmpeg 9.0.3** (`libavformat`, `libavcodec`, `libswscale`), **dav1d 1.5.5**,
-  **libvmaf 3.2.0** and **fssimu2 0.2.0** (fast SSIMULACRA2 derivative).
+  **libvmaf 3.2.0**, **fssimu2 0.2.0** (fast SSIMULACRA2 derivative) and
+  **imazen/butteraugli 0.10.0** (libjxl-compatible Butteraugli).
 - **AV1 in software** — FFmpeg 9's native AV1 decoder is hardware-only, so the core links
   dav1d instead; AV1 encodes are scored like any other codec.
 - **1 source + N encodes** — encodes are analysed sequentially to keep memory bounded.
 - **Trim start/end** — the intro/outro is skipped without re-encoding; frames are paired by
   presentation timestamp.
-- **VMAF, SSIMULACRA2 (fast), PSNR, SSIM, MS-SSIM and XPSNR** — choose any combination. VMAF uses
+- **VMAF, SSIMULACRA2 (fast), Butteraugli, PSNR, SSIM, MS-SSIM and XPSNR** — choose any
+  combination. VMAF uses
   the built-in `vmaf_v0.6.1` model and automatically switches to `vmaf_4k_v0.6.1` for 4K sources.
   SSIMULACRA2 is an approximation using the vendored **fssimu2 0.2.0** fast derivative, not
   numerically identical to the reference SSIMULACRA2 implementation. Higher is better, 100 means
@@ -46,6 +49,11 @@ the metrics core, and opening Encoding Fidelity never downloads the reader core.
   default because of its CPU and memory cost): scaled frames are converted from 8-bit YUV to sRGB
   RGB24 using the stream matrix/range (default BT.709 limited), HDR/wide-gamut inputs are flagged
   as approximated, and inputs above ~6 MP skip it with a notice to stay inside the 2 GB WASM heap.
+  Butteraugli uses the pure-Rust **imazen/butteraugli 0.10.0** port of libjxl's metric and shares
+  the same sRGB RGB24 conversion. Lower is better: scores below 1 are usually indistinguishable,
+  above 2 are clearly different, and the scale is resolution-dependent. It is opt-in (off by
+  default because of its memory use): whole-frame float planes need roughly 125 bytes per pixel,
+  so it is skipped with a notice above ~4 MP, or above ~3 MP when SSIMULACRA2 is also selected.
   MS-SSIM uses libvmaf's 5-scale Wang extractor on luma; it is opt-in (off by default
   because it allocates float planes and scale buffers per worker), needs at least 176x176
   pixels, and is skipped with a notice on smaller clips.
@@ -58,8 +66,8 @@ the metrics core, and opening Encoding Fidelity never downloads the reader core.
   frames, and even intervals can be less accurate.
 - **Per-frame results** — interactive chart with zoom, a zoomable frame inspector that seeks
   the source and encode together, and summary statistics (mean/min/max/percentiles).
-- **Run details** — expand the results panel to see decode, SSIMULACRA2, VMAF-wait, XPSNR and
-  flush timings, the pooled XPSNR average, plus peak heap for the focused encode.
+- **Run details** — expand the results panel to see decode, SSIMULACRA2, Butteraugli, VMAF-wait,
+  XPSNR and flush timings, the pooled XPSNR average, plus peak heap for the focused encode.
 - **Export** — per-frame CSV and a JSON summary.
 - **Automatic normalisation** — encodes are scaled to the source resolution and converted to
   8-bit YUV 4:2:0. FPS, duration, resolution and colour-range mismatches are reported as notices.
@@ -95,8 +103,9 @@ pnpm core:build       # metrics core: FFmpeg + dav1d + libvmaf
 pnpm core:read:build  # reader core: compatibility playback decoders
 ```
 
-`core:build` builds FFmpeg 9.0.3, dav1d 1.5.5, libvmaf 3.2.0 and the Zig-compiled fssimu2
-SSIMULACRA2 bridge with Emscripten and writes `ffwetrics-core.mjs` + `ffwetrics-core.wasm` into
+`core:build` builds FFmpeg 9.0.3, dav1d 1.5.5, libvmaf 3.2.0, the Zig-compiled fssimu2
+SSIMULACRA2 bridge and the Rust-compiled imazen/butteraugli bridge with Emscripten and writes
+`ffwetrics-core.mjs` + `ffwetrics-core.wasm` into
 `static/cores/ffmpeg-9.0.3-libvmaf-3.2.0/`.
 `core:read:build` builds a smaller FFmpeg-only core (demuxers, parsers, decoders, swscale and
 swresample; no encoders, filters, VMAF or AV1) into `static/cores/ffmpeg-9.0.3-read/`
@@ -210,6 +219,12 @@ does not need Docker.
   libvmaf in the 2 GB WASM heap. It is computed only for reported frames (unlike XPSNR, it has no
   temporal state), and the RGB conversion is an approximation for HDR/wide-gamut input. The CSV
   column is `ssimulacra2_fast` and the JSON summary records the `fssimu2-0.2.0` backend.
+- Butteraugli is computed only for reported frames and is stateless. It is lower-is-better, and
+  because the metric assumes a fixed pixels-per-degree viewing model its scores are only directly
+  comparable between encodes at the same resolution. Its whole-frame working buffers are freed
+  after each frame; it is skipped with a notice above ~4 MP (about 1 GB at 4K) or above ~3 MP
+  when SSIMULACRA2's workspace is also live. The CSV column is `butteraugli`, per-frame values
+  are shown to three decimals, and the JSON summary records the `butteraugli-0.10.0` backend.
 
 ## Licence
 
@@ -217,4 +232,5 @@ Application code is MIT. FFmpeg and libvmaf keep their own licences; see `core/`
 `core/src/xpsnr.c` is a port of the 8-bit path of FFmpeg 9.0.3's
 `libavfilter/vf_xpsnr.c` and carries its LGPL-2.1-or-later licence and copyright notice.
 `core/src/fssimu2/` vendors unmodified fssimu2 0.2.0 sources under the Apache License 2.0; see
-the `LICENSE` and `NOTICE` files in that directory.
+the `LICENSE` and `NOTICE` files in that directory. Butteraugli uses the
+`imazen/butteraugli` 0.10.0 crate under the BSD-3-Clause licence; see `core/rust/`.

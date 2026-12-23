@@ -99,8 +99,24 @@
 											];
 										}
 									}
-								: key === 'ssim' || key === 'msssim'
-									? { range: [0, 1] }
+								: key === 'butteraugli'
+									? {
+											range: (_u, _min, max) => {
+												const high = Number.isFinite(max) ? Math.max(max, 2) : 2;
+												const target = high * 1.1;
+												const step =
+													high <= 4
+														? 0.5
+														: high <= 10
+															? 1
+															: high <= 25
+																? 5
+																: Math.pow(10, Math.ceil(Math.log10(target / 5)));
+												return [0, Math.ceil(target / step) * step];
+											}
+										}
+									: key === 'ssim' || key === 'msssim'
+										? { range: [0, 1] }
 									: { range: (_u, _min, max) => [0, Math.ceil(max / 5) * 5 + 5] }
 				},
 				axes: [
@@ -110,7 +126,14 @@
 						ticks: { stroke: tickStroke, width: 1 },
 						font: '11px Inter, system-ui, sans-serif',
 						size: 26,
-						values: (_u, ticks) => ticks.map((tick) => `${Math.round(tick)}`)
+						values: (_u, ticks) =>
+							ticks.map((tick) =>
+								key === 'butteraugli'
+									? Number.isInteger(tick)
+										? `${tick}`
+										: tick.toFixed(1)
+									: `${Math.round(tick)}`
+							)
 					},
 					{
 						stroke: axisStroke,

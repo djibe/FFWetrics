@@ -4,7 +4,7 @@
 //
 // The core exposes a small blocking API to the browser worker:
 //   fw_probe(path) -> JSON
-//   fw_analyze(ref, dist, start, end, vmaf, ssimulacra2, psnr, ssim, msssim, xpsnr, model, step, threads) -> JSON
+//   fw_analyze(ref, dist, start, end, vmaf, ssimulacra2, butteraugli, psnr, ssim, msssim, xpsnr, model, step, threads) -> JSON
 //   fw_set_cancel_ptr(ptr)
 //
 // Frames are decoded, scaled, and fed to libvmaf without writing temporary
@@ -39,6 +39,7 @@ extern "C" {
 #include <string>
 #include <vector>
 
+#include "butteraugli_bridge.h"
 #include "ssimu2_bridge.h"
 #include "xpsnr.h"
 
@@ -470,9 +471,10 @@ static int sws_colorspace_from_av(int colorspace) {
     }
 }
 
-// Convert the scaled 8-bit YUV 4:2:0 frame to packed RGB24 for SSIMULACRA2.
-// Use the stream matrix/range when signalled, otherwise default to BT.709
-// limited range as required by the metric's sRGB input convention.
+// Convert the scaled 8-bit YUV 4:2:0 frame to packed RGB24 for the RGB-based
+// perceptual metrics (SSIMULACRA2 and Butteraugli). Use the stream matrix/range
+// when signalled, otherwise default to BT.709 limited range as required by
+// their sRGB input convention.
 static SwsContext *make_rgb_sws(int width, int height, int colorspace, int color_range) {
     SwsContext *ctx = sws_getContext(width, height, AV_PIX_FMT_YUV420P, width, height,
                                      AV_PIX_FMT_RGB24, SWS_BILINEAR, nullptr, nullptr, nullptr);
@@ -556,10 +558,12 @@ static int thread_budget(const VideoInfo &ref, const VideoInfo &dist) {
 }
 
 static std::string fw_analyze_inner(std::string ref_path, std::string dist_path, double start,
-                                    double end, bool do_vmaf, bool do_ssimulacra2, bool do_psnr,
-                                    bool do_ssim, bool do_msssim, bool do_xpsnr,
-                                    std::string model_name, int frame_step, int n_threads) {
-    if (!do_vmaf && !do_ssimulacra2 && !do_psnr && !do_ssim && !do_msssim && !do_xpsnr) {
+                                    double end, bool do_vmaf, bool do_ssimulacra2,
+                                    bool do_butteraugli, bool do_psnr, bool do_ssim, bool do_msssim,
+                                    bool do_xpsnr, std::string model_name, int frame_step,
+                                    int n_threads) {
+    if (!do_vmaf && !do_ssimulacra2 && !do_butteraugli && !do_psnr && !do_ssim && !do_msssim &&
+        !do_xpsnr) {
         return error_json("Select at least one metric");
     }
 
@@ -670,6 +674,45 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
                     << std::fixed << std::setprecision(0) << (ssimu2_bytes / (1024.0 * 1024.0))
                     << " MB (~100 bytes per pixel), above the 6 MP safety limit for the 2 GB "
                        "WebAssembly heap.";
+            warnings.push_back(warning.str());
+        }
+    }
+
+    bool butteraugli_enabled = do_butteraugli;
+    if (do_butteraugli) {
+        if (is_hdr_or_wide_gamut(ref_info) || is_hdr_or_wide_gamut(dist_info)) {
+            warnings.push_back(
+                "Butteraugli converts the 8-bit YUV frames to RGB using SDR colour metadata; HDR "
+                "or wide-gamut input is approximated.");
+        }
+        // Butteraugli builds whole-frame float working planes (about 125 bytes
+        // per pixel at 1080p with its retained scratch disabled). At 4K that
+        // alone is around 1 GB, which cannot safely coexist with libvmaf in
+        // the 2 GB WASM heap. Allow up to ~4 MP alone, and up to ~3 MP when
+        // SSIMULACRA2's ~100 bytes/pixel workspace is also live.
+        const double ref_pixels = static_cast<double>(ref_info.width) * ref_info.height;
+        const double kButteraugliMaxPixels = 4.0e6;
+        const double kButteraugliCombinedMaxPixels = 3.0e6;
+        if (ref_info.width < 8 || ref_info.height < 8) {
+            butteraugli_enabled = false;
+            warnings.push_back("Butteraugli requires at least 8x8 pixels; skipped for this input.");
+        } else if (ref_pixels > kButteraugliMaxPixels) {
+            butteraugli_enabled = false;
+            std::ostringstream warning;
+            warning << "Butteraugli is skipped at " << ref_info.width << "x" << ref_info.height
+                    << ": its whole-frame working buffers need about "
+                    << std::fixed << std::setprecision(0)
+                    << (ref_pixels * 125.0 / (1024.0 * 1024.0))
+                    << " MB (~125 bytes per pixel), above the 4 MP safety limit for the 2 GB "
+                       "WebAssembly heap.";
+            warnings.push_back(warning.str());
+        } else if (ssimu2_enabled && ref_pixels > kButteraugliCombinedMaxPixels) {
+            butteraugli_enabled = false;
+            std::ostringstream warning;
+            warning << "Butteraugli is skipped because SSIMULACRA2 is also selected at "
+                    << ref_info.width << "x" << ref_info.height
+                    << "; their combined working buffers exceed the 3 MP safety limit for the "
+                       "2 GB WebAssembly heap. Deselect SSIMULACRA2 to measure Butteraugli here.";
             warnings.push_back(warning.str());
         }
     }
@@ -822,12 +865,13 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
             ssimu2_enabled = false;
             warnings.push_back(
                 "SSIMULACRA2 (fast) could not allocate its working buffers; skipped.");
-        } else {
-            const size_t rgb_size = static_cast<size_t>(ref_width) *
-                                    static_cast<size_t>(ref_height) * 3u;
-            ref_rgb.resize(rgb_size);
-            dist_rgb.resize(rgb_size);
         }
+    }
+    if (ssimu2_enabled || butteraugli_enabled) {
+        const size_t rgb_size = static_cast<size_t>(ref_width) *
+                                static_cast<size_t>(ref_height) * 3u;
+        ref_rgb.resize(rgb_size);
+        dist_rgb.resize(rgb_size);
     }
     SwsContext *ref_sws = nullptr;
     SwsContext *dist_sws = nullptr;
@@ -848,6 +892,11 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
     if (ssimu2) {
         ssimu2_frames.reserve(estimated_frames > 0 ? estimated_frames : 1024);
     }
+    // Per-decoded-frame Butteraugli (NaN for frames skipped by frame_step).
+    std::vector<double> butteraugli_frames;
+    if (butteraugli_enabled) {
+        butteraugli_frames.reserve(estimated_frames > 0 ? estimated_frames : 1024);
+    }
 
     int index = 0;
     bool cancelled = false;
@@ -858,6 +907,7 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
     double decode_dist_ms = 0.0;
     double scale_ms = 0.0;
     double ssimu2_ms = 0.0;
+    double butteraugli_ms = 0.0;
     double xpsnr_ms = 0.0;
     double fetch_ms = 0.0;
     double enqueue_ms = 0.0;
@@ -1003,11 +1053,12 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
             }
         }
 
-        if (ssimu2) {
+        if (ssimu2 || butteraugli_enabled) {
             if ((index % frame_step) == 0) {
-                // SSIMULACRA2 is stateless, so only reported frames need the
-                // RGB conversion and score.
-                const double ssimu2_start = now_ms();
+                // SSIMULACRA2 and Butteraugli are stateless, so only reported
+                // frames need the RGB conversion and score. Convert once and
+                // feed the same sRGB buffers to whichever metrics are enabled.
+                const double rgb_start = now_ms();
                 if (!ensure_rgb_sws(ref_rgb_sws, ref_rgb_colorspace, ref_rgb_range, ref_width,
                                     ref_height, ref_frame, ref_info) ||
                     !ensure_rgb_sws(dist_rgb_sws, dist_rgb_colorspace, dist_rgb_range, ref_width,
@@ -1017,7 +1068,7 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
                     av_frame_free(&ref_frame);
                     av_frame_free(&dist_frame);
                     decode_error = true;
-                    error = "Could not create RGB converter for SSIMULACRA2";
+                    error = "Could not create RGB converter for SSIMULACRA2/Butteraugli";
                     break;
                 }
                 const uint8_t *ref_rgb_planes[4] = {
@@ -1041,25 +1092,57 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
                           rgb_stride);
                 sws_scale(dist_rgb_sws, dist_rgb_planes, src_dist_stride, 0, ref_height,
                           dist_rgb_dst, rgb_stride);
+                const double rgb_ms = now_ms() - rgb_start;
 
-                double ssimu2_score = 0.0;
-                const int sret =
-                    fw_ssimu2_score(ssimu2, ref_rgb.data(), dist_rgb.data(),
-                                    static_cast<unsigned>(ref_width),
-                                    static_cast<unsigned>(ref_height), &ssimu2_score);
-                ssimu2_ms += now_ms() - ssimu2_start;
-                if (sret != FW_SSIMU2_OK) {
-                    vmaf_picture_unref(&ref_pic);
-                    vmaf_picture_unref(&dist_pic);
-                    av_frame_free(&ref_frame);
-                    av_frame_free(&dist_frame);
-                    decode_error = true;
-                    error = "Could not compute SSIMULACRA2";
-                    break;
+                if (ssimu2) {
+                    double ssimu2_score = 0.0;
+                    const double ssimu2_start = now_ms();
+                    const int sret =
+                        fw_ssimu2_score(ssimu2, ref_rgb.data(), dist_rgb.data(),
+                                        static_cast<unsigned>(ref_width),
+                                        static_cast<unsigned>(ref_height), &ssimu2_score);
+                    ssimu2_ms += now_ms() - ssimu2_start;
+                    if (sret != FW_SSIMU2_OK) {
+                        vmaf_picture_unref(&ref_pic);
+                        vmaf_picture_unref(&dist_pic);
+                        av_frame_free(&ref_frame);
+                        av_frame_free(&dist_frame);
+                        decode_error = true;
+                        error = "Could not compute SSIMULACRA2";
+                        break;
+                    }
+                    ssimu2_frames.push_back(ssimu2_score);
                 }
-                ssimu2_frames.push_back(ssimu2_score);
+
+                if (butteraugli_enabled) {
+                    double butteraugli_score = 0.0;
+                    const double butteraugli_start = now_ms();
+                    const int bret = fw_butteraugli_score(
+                        ref_rgb.data(), dist_rgb.data(), static_cast<uint32_t>(ref_width),
+                        static_cast<uint32_t>(ref_height), &butteraugli_score);
+                    butteraugli_ms += now_ms() - butteraugli_start;
+                    if (bret != FW_BUTTERAUGLI_OK) {
+                        vmaf_picture_unref(&ref_pic);
+                        vmaf_picture_unref(&dist_pic);
+                        av_frame_free(&ref_frame);
+                        av_frame_free(&dist_frame);
+                        decode_error = true;
+                        error = "Could not compute Butteraugli";
+                        break;
+                    }
+                    butteraugli_frames.push_back(butteraugli_score);
+                }
+
+                // Charge the shared conversion to whichever metric runs; when
+                // both run, SSIMULACRA2 absorbs it so it is counted once.
+                if (ssimu2) {
+                    ssimu2_ms += rgb_ms;
+                } else {
+                    butteraugli_ms += rgb_ms;
+                }
             } else {
-                ssimu2_frames.push_back(std::nan(""));
+                if (ssimu2) ssimu2_frames.push_back(std::nan(""));
+                if (butteraugli_enabled) butteraugli_frames.push_back(std::nan(""));
             }
         }
 
@@ -1144,6 +1227,7 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
             const double score_start = now_ms();
             double vmaf_score = std::nan("");
             double ssimu2_score = std::nan("");
+            double butteraugli_score = std::nan("");
             double psnr_score = std::nan("");
             double ssim_score = std::nan("");
             double msssim_score = std::nan("");
@@ -1151,6 +1235,10 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
 
             if (!ssimu2_frames.empty() && i < static_cast<int>(ssimu2_frames.size())) {
                 ssimu2_score = ssimu2_frames[static_cast<size_t>(i)];
+            }
+
+            if (!butteraugli_frames.empty() && i < static_cast<int>(butteraugli_frames.size())) {
+                butteraugli_score = butteraugli_frames[static_cast<size_t>(i)];
             }
 
             if (!xpsnr_frames.empty() && i < static_cast<int>(xpsnr_frames.size())) {
@@ -1207,6 +1295,7 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
             frames << "\"t\":" << json_number(frame_times[i], 4) << ",";
             frames << "\"vmaf\":" << json_number(vmaf_score, 4) << ",";
             frames << "\"ssimulacra2\":" << json_number(ssimu2_score, 4) << ",";
+            frames << "\"butteraugli\":" << json_number(butteraugli_score, 4) << ",";
             frames << "\"psnr\":" << json_number(psnr_score, 4) << ",";
             frames << "\"ssim\":" << json_number(ssim_score, 6) << ",";
             frames << "\"msssim\":" << json_number(msssim_score, 6) << ",";
@@ -1247,6 +1336,8 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
 
     const std::string ssimu2_backend =
         do_ssimulacra2 ? std::string(fw_ssimu2_version()) + " (fast derivative)" : "";
+    const std::string butteraugli_backend =
+        do_butteraugli ? std::string(fw_butteraugli_version()) : "";
 
     std::ostringstream result;
     result << "{";
@@ -1255,6 +1346,7 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
     result << "\"dist\":" << video_info_json(dist_info) << ",";
     result << "\"model\":" << json_string(do_vmaf ? model_name : "") << ",";
     result << "\"ssimulacra2Backend\":" << json_string(ssimu2_backend) << ",";
+    result << "\"butteraugliBackend\":" << json_string(butteraugli_backend) << ",";
     result << "\"start\":" << json_number(start, 4) << ",";
     result << "\"end\":" << json_number(end > 0.0 ? end : ref_info.duration, 4) << ",";
     result << "\"frameStep\":" << frame_step << ",";
@@ -1273,6 +1365,7 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
     result << "\"decodeDistMs\":" << json_number(decode_dist_ms, 2) << ",";
     result << "\"scaleMs\":" << json_number(scale_ms, 2) << ",";
     result << "\"ssimulacra2Ms\":" << json_number(ssimu2_ms, 2) << ",";
+    result << "\"butteraugliMs\":" << json_number(butteraugli_ms, 2) << ",";
     result << "\"xpsnrMs\":" << json_number(xpsnr_ms, 2) << ",";
     result << "\"fetchWaitMs\":" << json_number(fetch_ms, 2) << ",";
     result << "\"enqueueMs\":" << json_number(enqueue_ms, 2) << ",";
@@ -1290,12 +1383,12 @@ static std::string fw_analyze_inner(std::string ref_path, std::string dist_path,
 }
 
 static std::string fw_analyze(std::string ref_path, std::string dist_path, double start,
-                              double end, bool do_vmaf, bool do_ssimulacra2, bool do_psnr,
-                              bool do_ssim, bool do_msssim, bool do_xpsnr,
+                              double end, bool do_vmaf, bool do_ssimulacra2, bool do_butteraugli,
+                              bool do_psnr, bool do_ssim, bool do_msssim, bool do_xpsnr,
                               std::string model_name, int frame_step, int n_threads) {
     return fw_analyze_inner(std::move(ref_path), std::move(dist_path), start, end, do_vmaf,
-                            do_ssimulacra2, do_psnr, do_ssim, do_msssim, do_xpsnr,
-                            std::move(model_name), frame_step, n_threads);
+                            do_ssimulacra2, do_butteraugli, do_psnr, do_ssim, do_msssim,
+                            do_xpsnr, std::move(model_name), frame_step, n_threads);
 }
 
 // ---------------------------------------------------------------------------
@@ -1317,7 +1410,7 @@ static void fw_set_cancel_ptr(unsigned int ptr) {
 
 static std::string fw_version() {
     return std::string("FFmpeg ") + av_version_info() + " / libvmaf " + vmaf_version() +
-           " / " + fw_ssimu2_version();
+           " / " + fw_ssimu2_version() + " / " + fw_butteraugli_version();
 }
 
 EMSCRIPTEN_BINDINGS(ffwetrics_core) {

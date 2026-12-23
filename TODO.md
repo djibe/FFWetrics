@@ -1,6 +1,7 @@
 List of TODOs:
 
-- SSIMULACRA2: <https://codecs.wiki/docs/metrics/SSIMULACRA2>, <https://codecs.wiki/docs/metrics/VMAF#comparing-to-ssimulacra2>
+- Alternative: VideoMetricslab https://github.com/4KVCD/VideoMetricsLab
+- View transitions
 - <https://videoprocessing.ai/benchmarks/video-quality-metrics_both.html>
 - Colorization: <https://videoprocessing.ai/benchmarks/video-colorization.html>
 - Super Resolution: <https://videoprocessing.ai/benchmarks/super-resolution-metrics.html>

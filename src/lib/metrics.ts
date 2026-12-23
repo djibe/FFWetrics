@@ -24,6 +24,7 @@ export interface MetricDefinition {
 }
 
 export const SSIMULACRA2_BACKEND = 'fssimu2-0.2.0 (fast derivative)';
+export const BUTTERAUGLI_BACKEND = 'butteraugli-0.10.0 (imazen, libjxl parity)';
 
 export const METRICS: MetricDefinition[] = [
 	{
@@ -48,6 +49,18 @@ export const METRICS: MetricDefinition[] = [
 		max: 100,
 		description:
 			'Fast SSIMULACRA2 derivative (fssimu2), 100 = identical; not numerically identical to reference SSIMULACRA2'
+	},
+	{
+		key: 'butteraugli',
+		label: 'Butteraugli',
+		shortLabel: 'Butteraugli',
+		unit: '',
+		color: 'var(--metric-butteraugli)',
+		digits: 3,
+		min: 0,
+		max: 4,
+		description:
+			'Perceptual distance (libjxl Butteraugli), lower is better; 1 ≈ just noticeable, >2 clearly visible. Scores depend on resolution.'
 	},
 	{
 		key: 'psnr',
@@ -258,6 +271,7 @@ export function toCsv(source: MediaItem | null, encoded: MediaItem[], runStates:
 			'time_seconds',
 			'vmaf',
 			'ssimulacra2_fast',
+			'butteraugli',
 			'psnr',
 			'ssim',
 			'msssim',
@@ -282,6 +296,7 @@ export function toCsv(source: MediaItem | null, encoded: MediaItem[], runStates:
 					frame.t.toFixed(4),
 					frame.vmaf ?? '',
 					frame.ssimulacra2 ?? '',
+					frame.butteraugli ?? '',
 					frame.psnr ?? '',
 					frame.ssim ?? '',
 					frame.msssim ?? '',
@@ -325,12 +340,14 @@ export interface SummaryExport {
 		frameStep: number;
 		metrics: MetricKey[];
 		ssimulacra2Backend?: string;
+		butteraugliBackend?: string;
 	};
 	runs: Array<{
 		name: string;
 		status: string;
 		model?: string;
 		ssimulacra2Backend?: string;
+		butteraugliBackend?: string;
 		warnings?: string[];
 		frames?: number;
 		decodedFrames?: number;
@@ -361,12 +378,19 @@ export function buildSummaryExport(
 	runStates: Record<string, RunState>,
 	settings: { start: number; end: number; frameStep: number; metrics: MetricKey[] }
 ): SummaryExport {
-	const backend =
-		settings.metrics.includes('ssimulacra2')
-			? encoded
-					.map((item) => runStates[item.id]?.result?.ssimulacra2Backend)
-					.find((value): value is string => Boolean(value)) ?? SSIMULACRA2_BACKEND
-			: undefined;
+	const ssimulacra2Backend = settings.metrics.includes('ssimulacra2')
+		? encoded
+				.map((item) => runStates[item.id]?.result?.ssimulacra2Backend)
+				.find((value): value is string => Boolean(value)) ?? SSIMULACRA2_BACKEND
+		: undefined;
+	const butteraugliBackend = settings.metrics.includes('butteraugli')
+		? encoded
+				.map((item) => runStates[item.id]?.result?.butteraugliBackend)
+				.find((value): value is string => Boolean(value)) ?? BUTTERAUGLI_BACKEND
+		: undefined;
+	const summarySettings: SummaryExport['settings'] = { ...settings };
+	if (ssimulacra2Backend) summarySettings.ssimulacra2Backend = ssimulacra2Backend;
+	if (butteraugliBackend) summarySettings.butteraugliBackend = butteraugliBackend;
 	return {
 		generatedAt: new Date().toISOString(),
 		source: source
@@ -378,7 +402,7 @@ export function buildSummaryExport(
 					duration: source.duration
 				}
 			: null,
-		settings: backend ? { ...settings, ssimulacra2Backend: backend } : settings,
+		settings: summarySettings,
 		runs: encoded.map((item) => {
 			const state = runStates[item.id];
 			const result = state?.result;
@@ -396,6 +420,7 @@ export function buildSummaryExport(
 				status: state?.status ?? 'idle',
 				model: result?.model,
 				ssimulacra2Backend: result?.ssimulacra2Backend || undefined,
+				butteraugliBackend: result?.butteraugliBackend || undefined,
 				warnings: result?.warnings,
 				frames: result?.frames.length,
 				decodedFrames: result?.decodedFrames,

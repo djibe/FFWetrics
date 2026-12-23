@@ -1,4 +1,11 @@
-export type MetricKey = 'vmaf' | 'ssimulacra2' | 'psnr' | 'ssim' | 'msssim' | 'xpsnr';
+export type MetricKey =
+	| 'vmaf'
+	| 'ssimulacra2'
+	| 'butteraugli'
+	| 'psnr'
+	| 'ssim'
+	| 'msssim'
+	| 'xpsnr';
 
 export type MetricsSelection = Record<MetricKey, boolean>;
 
@@ -21,6 +28,7 @@ export interface FrameMetric {
 	t: number;
 	vmaf: number | null;
 	ssimulacra2: number | null;
+	butteraugli: number | null;
 	psnr: number | null;
 	ssim: number | null;
 	msssim: number | null;
@@ -41,6 +49,7 @@ export interface AnalysisTiming {
 	decodeDistMs: number;
 	scaleMs: number;
 	ssimulacra2Ms: number;
+	butteraugliMs: number;
 	xpsnrMs: number;
 	fetchWaitMs: number;
 	enqueueMs: number;
@@ -57,6 +66,8 @@ export interface AnalysisResult {
 	model: string;
 	/** Backend used for the fast SSIMULACRA2 derivative, or empty when off. */
 	ssimulacra2Backend?: string;
+	/** Backend used for Butteraugli, or empty when off. */
+	butteraugliBackend?: string;
 	start: number;
 	end: number;
 	frameStep: number;

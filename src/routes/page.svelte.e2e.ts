@@ -91,7 +91,8 @@ async function analyse(
 	frameStep = 1,
 	xpsnr = false,
 	msssim = false,
-	ssimulacra2 = false
+	ssimulacra2 = false,
+	butteraugli = false
 ): Promise<void> {
 	// The core reports the WASM heap size in every result. Record it so tests
 	// can assert that memory stays bounded instead of growing per frame.
@@ -144,6 +145,10 @@ async function analyse(
 
 	if (ssimulacra2) {
 		await page.locator('[data-metric="ssimulacra2"]').click();
+	}
+
+	if (butteraugli) {
+		await page.locator('[data-metric="butteraugli"]').click();
 	}
 
 	// The only remaining file input is the encoded-video dropzone.
@@ -343,11 +348,19 @@ test('scores SSIMULACRA2 (fast) when enabled and labels the backend', async ({ p
 	await expect(page.locator('.alert')).toHaveCount(0);
 
 	// Picker and summary columns follow the canonical order: VMAF, then
-	// SSIMULACRA2 immediately after it.
+	// SSIMULACRA2, Butteraugli, PSNR, SSIM, MS-SSIM and XPSNR.
 	const pickerOrder = await page
 		.locator('.picker .option')
 		.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-metric')));
-	expect(pickerOrder).toEqual(['vmaf', 'ssimulacra2', 'psnr', 'ssim', 'msssim', 'xpsnr']);
+	expect(pickerOrder).toEqual([
+		'vmaf',
+		'ssimulacra2',
+		'butteraugli',
+		'psnr',
+		'ssim',
+		'msssim',
+		'xpsnr'
+	]);
 
 	const means = await metricMeans(page);
 	expect(means).toHaveLength(4);
@@ -368,7 +381,9 @@ test('scores SSIMULACRA2 (fast) when enabled and labels the backend', async ({ p
 	expect(csvPath).not.toBeNull();
 	if (!csvPath) throw new Error('CSV download has no local path');
 	const lines = (await readFile(csvPath, 'utf8')).split('\n');
-	expect(lines[0]).toContain('time_seconds,vmaf,ssimulacra2_fast,psnr,ssim,msssim,xpsnr');
+	expect(lines[0]).toContain(
+		'time_seconds,vmaf,ssimulacra2_fast,butteraugli,psnr,ssim,msssim,xpsnr'
+	);
 
 	const json = page.waitForEvent('download');
 	await page.getByRole('button', { name: /summary json/i }).click();
@@ -381,6 +396,69 @@ test('scores SSIMULACRA2 (fast) when enabled and labels the backend', async ({ p
 	};
 	expect(summary.settings.ssimulacra2Backend).toContain('fssimu2');
 	expect(summary.runs[0]?.ssimulacra2Backend).toContain('fssimu2');
+});
+
+test('scores Butteraugli alongside SSIMULACRA2 and exports it', async ({ page }) => {
+	test.setTimeout(300_000);
+
+	await analyse(page, 'encoded.mp4', 'source.mp4', 1, false, false, true, true);
+
+	await expect(page.locator('.alert')).toHaveCount(0);
+
+	const pickerOrder = await page
+		.locator('.picker .option')
+		.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-metric')));
+	expect(pickerOrder).toEqual([
+		'vmaf',
+		'ssimulacra2',
+		'butteraugli',
+		'psnr',
+		'ssim',
+		'msssim',
+		'xpsnr'
+	]);
+
+	// VMAF (default), SSIMULACRA2, Butteraugli, PSNR (default), SSIM (default).
+	const means = await metricMeans(page);
+	expect(means).toHaveLength(5);
+	for (const value of means) {
+		expect(Number.isFinite(value)).toBe(true);
+	}
+	// Butteraugli is a non-negative distance, not a percentage.
+	expect(means[2]).toBeGreaterThanOrEqual(0);
+	expect(means[2]).toBeLessThan(100);
+
+	await expect(page.locator('details.diagnostics')).toContainText('Compute Butteraugli');
+	await expect(page.locator('.scores')).toContainText('Butteraugli');
+
+	const csv = page.waitForEvent('download');
+	await page.getByRole('button', { name: /per-frame csv/i }).click();
+	const csvPath = await (await csv).path();
+	expect(csvPath).not.toBeNull();
+	if (!csvPath) throw new Error('CSV download has no local path');
+	const lines = (await readFile(csvPath, 'utf8')).split('\n');
+	expect(lines[0]).toContain(
+		'time_seconds,vmaf,ssimulacra2_fast,butteraugli,psnr,ssim,msssim,xpsnr'
+	);
+	// Every reported frame has a finite Butteraugli value in the new column.
+	const frameRows = lines.slice(1).filter(Boolean);
+	expect(frameRows.length).toBeGreaterThan(0);
+	for (const row of frameRows) {
+		const columns = row.split(',');
+		expect(Number.isFinite(Number.parseFloat(columns[5]))).toBe(true);
+	}
+
+	const json = page.waitForEvent('download');
+	await page.getByRole('button', { name: /summary json/i }).click();
+	const summaryPath = await (await json).path();
+	expect(summaryPath).not.toBeNull();
+	if (!summaryPath) throw new Error('summary download has no local path');
+	const summary = JSON.parse(await readFile(summaryPath, 'utf8')) as {
+		settings: { butteraugliBackend?: string };
+		runs: Array<{ butteraugliBackend?: string }>;
+	};
+	expect(summary.settings.butteraugliBackend).toContain('butteraugli');
+	expect(summary.runs[0]?.butteraugliBackend).toContain('libjxl');
 });
 
 test('skips MS-SSIM with a notice below 176x176', async ({ page }) => {
@@ -420,14 +498,16 @@ test('samples every Nth frame and reports the interval', async ({ page }) => {
 	await expect(page.locator('.results .head p')).toContainText('every 3rd frame');
 });
 
-test('VMAF only preset disables SSIMULACRA2, PSNR, SSIM, MS-SSIM and XPSNR', async ({ page }) => {
+test('VMAF only preset disables SSIMULACRA2, Butteraugli, PSNR, SSIM, MS-SSIM and XPSNR', async ({ page }) => {
 	await page.goto('/');
 
 	await expect(page.locator('[data-metric="vmaf"]')).toHaveAttribute('aria-pressed', 'true');
 	await expect(page.locator('[data-metric="ssimulacra2"]')).toHaveAttribute('aria-pressed', 'false');
+	await expect(page.locator('[data-metric="butteraugli"]')).toHaveAttribute('aria-pressed', 'false');
 	await expect(page.locator('[data-metric="msssim"]')).toHaveAttribute('aria-pressed', 'false');
 	await expect(page.locator('[data-metric="xpsnr"]')).toHaveAttribute('aria-pressed', 'false');
 	await page.locator('[data-metric="ssimulacra2"]').click();
+	await page.locator('[data-metric="butteraugli"]').click();
 	await page.locator('[data-metric="msssim"]').click();
 	await page.locator('[data-metric="xpsnr"]').click();
 
@@ -436,6 +516,7 @@ test('VMAF only preset disables SSIMULACRA2, PSNR, SSIM, MS-SSIM and XPSNR', asy
 
 	await expect(page.locator('[data-metric="vmaf"]')).toHaveAttribute('aria-pressed', 'true');
 	await expect(page.locator('[data-metric="ssimulacra2"]')).toHaveAttribute('aria-pressed', 'false');
+	await expect(page.locator('[data-metric="butteraugli"]')).toHaveAttribute('aria-pressed', 'false');
 	await expect(page.locator('[data-metric="psnr"]')).toHaveAttribute('aria-pressed', 'false');
 	await expect(page.locator('[data-metric="ssim"]')).toHaveAttribute('aria-pressed', 'false');
 	await expect(page.locator('[data-metric="msssim"]')).toHaveAttribute('aria-pressed', 'false');
@@ -483,6 +564,26 @@ test('scores a 1080p AV1 encode without exhausting the core heap', async ({ page
 	for (const value of means) {
 		expect(Number.isFinite(value)).toBe(true);
 	}
+});
+
+test('scores Butteraugli with SSIMULACRA2 at 1080p without exhausting the heap', async ({ page }) => {
+	test.setTimeout(300_000);
+
+	// Both whole-frame metrics plus libvmaf and its thread pool must fit in the
+	// 2 GB WASM heap at 1080p (the combined admission limit is 3 MP).
+	await analyse(page, 'encoded-1080-av1.mp4', 'source-1080.mp4', 1, false, false, true, true);
+
+	await expect(page.locator('.alert')).toHaveCount(0);
+	await expect(page.locator('.warnings')).not.toContainText('Butteraugli is skipped');
+	await expect(page.locator('details.diagnostics')).toContainText('Compute Butteraugli');
+
+	const means = await metricMeans(page);
+	expect(means).toHaveLength(5);
+	for (const value of means) {
+		expect(Number.isFinite(value)).toBe(true);
+	}
+	const heap = await lastHeapMb(page);
+	expect(heap).toBeLessThan(2048);
 });
 
 test('keeps the 1080p heap flat over a long encode', async ({ page }) => {

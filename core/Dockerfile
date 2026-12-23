@@ -1,7 +1,8 @@
 # Builds the FFWetrics metrics core:
 #   FFmpeg 9.0.3 (libavformat/libavcodec/libswscale) + libvmaf 3.2.0
 #   + dav1d 1.5.5 (software AV1) + fssimu2 0.2.0 (fast SSIMULACRA2)
-#   + the XPSNR bridge, compiled to WebAssembly with pthreads.
+#   + imazen/butteraugli 0.10.0 + the XPSNR bridge, compiled to WebAssembly
+#   with pthreads.
 #
 # Usage (from repo root):
 #   docker build -f core/Dockerfile -t ffwetrics-core core
@@ -145,6 +146,26 @@ RUN curl -fsSL "https://ziglang.org/download/${ZIG_VERSION}/zig-x86_64-linux-${Z
     && tar -xJf /tmp/zig.tar.xz -C /opt/zig --strip-components=1 \
     && rm /tmp/zig.tar.xz
 
+# Rust builds the imazen/butteraugli crate (libjxl-compatible Butteraugli) for
+# the wasm32-emscripten target. The crate is pure Rust; Rayon/AVX-512 wrappers
+# are disabled in Cargo.toml and the bridge takes packed sRGB bytes directly.
+ARG RUST_VERSION=1.99.0
+ENV RUSTUP_HOME=/opt/rustup \
+    CARGO_HOME=/opt/cargo
+RUN curl -fsSL https://sh.rustup.rs -o /tmp/rustup.sh \
+    && sh /tmp/rustup.sh -y --profile minimal --default-toolchain "${RUST_VERSION}" \
+       --target wasm32-unknown-emscripten --no-modify-path \
+    && rm /tmp/rustup.sh
+ENV PATH="/opt/cargo/bin:${PATH}"
+
+COPY rust /build/rust
+RUN cd /build/rust/butteraugli_bridge \
+    && RUSTFLAGS="-C target-feature=+simd128,+atomics,+bulk-memory" cargo build --release --locked \
+       --target wasm32-unknown-emscripten \
+    && cp target/wasm32-unknown-emscripten/release/libffwetrics_butteraugli_bridge.a \
+       /build/libbutteraugli.a \
+    && ls -lh /build/libbutteraugli.a
+
 COPY src /build/src
 
 # Compile the small Zig bridge around the vendored fssimu2 implementation.
@@ -168,17 +189,25 @@ RUN /opt/zig/zig build-lib \
 # Emscripten sizes each pthread stack from STACK_SIZE unless
 # DEFAULT_PTHREAD_STACK_SIZE is set. libvmaf's feature-extractor workers need
 # far less than 8 MB; 1 MB per thread keeps heap headroom for feature buffers.
+# The bridge is compiled with atomics/bulk-memory so its Rust objects are valid
+# in a pthread/shared-memory module. Rust's prebuilt compiler_builtins for
+# wasm32-unknown-emscripten predates that feature set, so suppress wasm-ld's
+# per-object feature compatibility check; the final module still gets its
+# feature set from these em++ flags, and those prebuilt objects contain no
+# atomics or bulk-memory instructions of their own.
 RUN mkdir -p /out \
     && em++ \
       -O3 \
       -msimd128 \
       -pthread \
+      -Wl,--no-check-features \
       -std=c++17 \
       -I/opt/ffmpeg/include \
       -I/opt/vmaf/include \
       /build/src/fw_core.cpp \
       /build/src/xpsnr.c \
       /build/libfssimu2.a \
+      /build/libbutteraugli.a \
       /opt/ffmpeg/lib/libavformat.a \
       /opt/ffmpeg/lib/libavcodec.a \
       /opt/ffmpeg/lib/libswscale.a \

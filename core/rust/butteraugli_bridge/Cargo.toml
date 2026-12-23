@@ -1,0 +1,21 @@
+[package]
+name = "ffwetrics-butteraugli-bridge"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+# Upstream: https://github.com/imazen/butteraugli (BSD-3-Clause).
+# The default features pull in Rayon, AVX-512 dispatch and imgref wrappers,
+# none of which are needed here: the core's worker already runs one analysis
+# at a time, and the bridge takes flat packed sRGB bytes.
+butteraugli = { version = "=0.10.0", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"

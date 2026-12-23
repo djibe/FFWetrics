@@ -6,7 +6,8 @@ Guidance for AI coding agents working in this repository.
 
 FFWetrics is a browser-only video quality metrics tool inspired by FFMetrics. A user drops
 one reference video plus any number of encodes, optionally trims the range, and gets per-frame
-**VMAF**, **SSIMULACRA2 (fast)**, **PSNR**, **SSIM**, **MS-SSIM** and **XPSNR**. Everything
+**VMAF**, **SSIMULACRA2 (fast)**, **Butteraugli**, **PSNR**, **SSIM**, **MS-SSIM** and
+**XPSNR**. Everything
 runs locally in the browser; there is no backend, no upload and no analytics.
 
 - Stack: SvelteKit 3, Svelte 5 (runes), TypeScript (strict), Vite 8, Tailwind CSS 4,
@@ -86,12 +87,14 @@ src/
       read.worker.ts      reader worker: probe + pull video/audio frames from the reader core
     components/           Svelte 5 components (EncodingFidelity, ReadSection, CompatPlayer, etc.)
 core/
-  Dockerfile              Emscripten build of FFmpeg + dav1d + libvmaf + fssimu2 + bridge
+  Dockerfile              Emscripten build of FFmpeg + dav1d + libvmaf + fssimu2 + butteraugli + bridge
   src/fw_core.cpp         C++ bridge: fw_probe, fw_analyze, fw_set_cancel_ptr
   src/xpsnr.c / xpsnr.h   XPSNR port of FFmpeg vf_xpsnr (8-bit YUV 4:2:0, LGPL-2.1+)
   src/ssimu2_bridge.zig   Zig C ABI around fssimu2 with a reusable per-run workspace
   src/ssimu2_bridge.h     C ABI header for the SSIMULACRA2 bridge
   src/fssimu2/            vendored unmodified fssimu2 0.2.0 sources (Apache-2.0)
+  src/butteraugli_bridge.h C ABI header for the Butteraugli bridge
+  rust/butteraugli_bridge/ Rust staticlib around imazen/butteraugli 0.10.0 (BSD-3-Clause)
   read/Dockerfile         Emscripten build of the selective FFmpeg reader core
   read/src/reader.cpp     pull API: probe, seek, next video frame (NV12), next audio chunk (f32)
   emscripten-cross.ini    meson cross file for libvmaf and dav1d
@@ -142,6 +145,13 @@ Import shared code through the `#lib/*` alias (e.g. `import { formatBytes } from
   with libvmaf in the 2 GB WASM heap. Keep the vendored fssimu2 sources unmodified and preserve
   its LICENSE/NOTICE. `fw_analyze` takes `do_ssimulacra2` immediately after `do_vmaf`; keep the
   worker and core ABI in sync.
+- Butteraugli uses the pure-Rust `imazen/butteraugli` 0.10.0 crate via
+  `core/rust/butteraugli_bridge/`, compiled as a static library for `wasm32-unknown-emscripten`
+  and linked into the core. It reuses the same packed sRGB RGB24 conversion as SSIMULACRA2 and is
+  called only for reported frames (stateless). It is lower-is-better, libjxl-compatible, and its
+  score is resolution-dependent. Rayon/imgref/AVX-512 features are disabled; retained scratch is
+  zero. `fw_analyze` takes `do_butteraugli` immediately after `do_ssimulacra2`; keep the worker
+  and core ABI in sync. The UI places Butteraugli directly after SSIMULACRA2, off by default.
 - MS-SSIM is not a custom port: it registers libvmaf 3.2's built-in `float_ms_ssim`
   extractor (`float_ms_ssim` feature score, luma-only, linear 0-1). It needs at least
   176x176 pixels because of the five Gaussian-window scales; smaller inputs are skipped with
@@ -208,6 +218,12 @@ Import shared code through the `#lib/*` alias (e.g. `import { formatBytes } from
   (6 bytes/pixel). Keep it opt-in and keep the ~6 MP safety guard (above ~100 bytes/pixel * 6 MP
   plus libvmaf would risk a 2 GB heap abort at 4K). Also keep the YUV→RGB range convention
   aligned with FFmpeg: `sws_setColorspaceDetails` takes 1 = full/JPEG, 0 = limited/MPEG.
+- Butteraugli allocates whole-frame float working planes per call (roughly 125 bytes/pixel at
+  1080p, about 1 GB at 4K) and frees them before scoring the next frame. It is admitted only up to
+  ~4 MP alone and ~3 MP when SSIMULACRA2's workspace is also active; above those limits it is
+  skipped with a warning. The shared two-RGB24-buffer allocation is kept while either metric is
+  enabled and released after the decode loop. Never relax these guards without measuring peak
+  heap alongside libvmaf and SSIMULACRA2 in the 2 GB heap.
 - MS-SSIM (`float_ms_ssim`) holds two float luma planes per extractor context plus temporary
   downsampled float images (~10.7 bytes per pixel per in-flight frame), so enabling it with
   SSIM adds substantial heap pressure at 1080p and above. It is off by default; watch the

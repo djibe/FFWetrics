@@ -6,6 +6,7 @@ import type { MediaItem, MetricKey, MetricsSelection, RunState } from './types';
 const INITIAL_METRICS: MetricsSelection = {
 	vmaf: true,
 	ssimulacra2: false,
+	butteraugli: false,
 	psnr: true,
 	ssim: true,
 	msssim: false,

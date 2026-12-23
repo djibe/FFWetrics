@@ -71,6 +71,7 @@
 	const vmafOnly = $derived(
 		app.metrics.vmaf &&
 			!app.metrics.ssimulacra2 &&
+			!app.metrics.butteraugli &&
 			!app.metrics.psnr &&
 			!app.metrics.ssim &&
 			!app.metrics.msssim &&
@@ -270,6 +271,7 @@
 							app.setMetrics({
 								vmaf: true,
 								ssimulacra2: false,
+								butteraugli: false,
 								psnr: false,
 								ssim: false,
 								msssim: false,

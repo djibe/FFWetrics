@@ -12,14 +12,15 @@ import {
 import type { AnalysisResult, AnalysisTiming, FrameMetric, MediaItem, RunState } from './types';
 
 const frames: FrameMetric[] = [
-	{ i: 0, t: 0, vmaf: 90, ssimulacra2: 85.5, psnr: 40, ssim: 0.98, msssim: 0.99, xpsnr: 45.5 },
-	{ i: 1, t: 0.04, vmaf: 80, ssimulacra2: 72.25, psnr: 38, ssim: 0.96, msssim: 0.97, xpsnr: 42.25 },
-	{ i: 2, t: 0.08, vmaf: 100, ssimulacra2: 94.0, psnr: 42, ssim: 0.99, msssim: 0.995, xpsnr: 48.0 },
+	{ i: 0, t: 0, vmaf: 90, ssimulacra2: 85.5, butteraugli: 1.2, psnr: 40, ssim: 0.98, msssim: 0.99, xpsnr: 45.5 },
+	{ i: 1, t: 0.04, vmaf: 80, ssimulacra2: 72.25, butteraugli: 2.5, psnr: 38, ssim: 0.96, msssim: 0.97, xpsnr: 42.25 },
+	{ i: 2, t: 0.08, vmaf: 100, ssimulacra2: 94.0, butteraugli: 0.8, psnr: 42, ssim: 0.99, msssim: 0.995, xpsnr: 48.0 },
 	{
 		i: 3,
 		t: 0.12,
 		vmaf: null,
 		ssimulacra2: null,
+		butteraugli: null,
 		psnr: null,
 		ssim: null,
 		msssim: null,
@@ -58,6 +59,7 @@ function result(overrides: Partial<AnalysisResult> = {}): AnalysisResult {
 		},
 		model: 'vmaf_v0.6.1',
 		ssimulacra2Backend: 'fssimu2-0.2.0 (fast derivative)',
+		butteraugliBackend: 'butteraugli-0.10.0 (imazen, libjxl parity)',
 		start: 0,
 		end: 10,
 		frameStep: 1,
@@ -133,6 +135,7 @@ describe('selectedMetrics', () => {
 			selectedMetrics({
 				vmaf: false,
 				ssimulacra2: false,
+				butteraugli: false,
 				psnr: true,
 				ssim: true,
 				msssim: true,
@@ -143,16 +146,18 @@ describe('selectedMetrics', () => {
 			selectedMetrics({
 				vmaf: true,
 				ssimulacra2: true,
+				butteraugli: true,
 				psnr: false,
 				ssim: false,
 				msssim: false,
 				xpsnr: false
 			})
-		).toEqual(['vmaf', 'ssimulacra2']);
+		).toEqual(['vmaf', 'ssimulacra2', 'butteraugli']);
 		expect(
 			selectedMetrics({
 				vmaf: false,
 				ssimulacra2: true,
+				butteraugli: false,
 				psnr: false,
 				ssim: false,
 				msssim: false,
@@ -163,6 +168,18 @@ describe('selectedMetrics', () => {
 			selectedMetrics({
 				vmaf: false,
 				ssimulacra2: false,
+				butteraugli: true,
+				psnr: false,
+				ssim: false,
+				msssim: false,
+				xpsnr: false
+			})
+		).toEqual(['butteraugli']);
+		expect(
+			selectedMetrics({
+				vmaf: false,
+				ssimulacra2: false,
+				butteraugli: false,
 				psnr: false,
 				ssim: false,
 				msssim: true,
@@ -173,6 +190,7 @@ describe('selectedMetrics', () => {
 			selectedMetrics({
 				vmaf: false,
 				ssimulacra2: false,
+				butteraugli: false,
 				psnr: false,
 				ssim: false,
 				msssim: false,
@@ -192,6 +210,7 @@ describe('buildSummaryExport', () => {
 		decodeDistMs: 250,
 		scaleMs: 40,
 		ssimulacra2Ms: 120,
+		butteraugliMs: 80,
 		xpsnrMs: 0,
 		fetchWaitMs: 300,
 		enqueueMs: 5,
@@ -212,17 +231,19 @@ describe('buildSummaryExport', () => {
 			start: 0,
 			end: 10,
 			frameStep: 2,
-			metrics: ['vmaf', 'ssimulacra2']
+			metrics: ['vmaf', 'ssimulacra2', 'butteraugli']
 		});
 
 		expect(summary.settings.frameStep).toBe(2);
-		expect(summary.settings.metrics).toEqual(['vmaf', 'ssimulacra2']);
+		expect(summary.settings.metrics).toEqual(['vmaf', 'ssimulacra2', 'butteraugli']);
 		expect(summary.settings.ssimulacra2Backend).toBe('fssimu2-0.2.0 (fast derivative)');
+		expect(summary.settings.butteraugliBackend).toBe('butteraugli-0.10.0 (imazen, libjxl parity)');
 		expect(summary.runs[0]).toMatchObject({
 			name: 'encoded.mp4',
 			status: 'done',
 			model: 'vmaf_v0.6.1',
 			ssimulacra2Backend: 'fssimu2-0.2.0 (fast derivative)',
+			butteraugliBackend: 'butteraugli-0.10.0 (imazen, libjxl parity)',
 			frames: 4,
 			decodedFrames: 4,
 			frameStep: 1,
@@ -275,14 +296,24 @@ describe('toCsv', () => {
 		const csv = toCsv(source, items, runs);
 		const lines = csv.split('\n');
 		expect(lines[0]).toContain(
-			'run,frame,time_seconds,vmaf,ssimulacra2_fast,psnr,ssim,msssim,xpsnr'
+			'run,frame,time_seconds,vmaf,ssimulacra2_fast,butteraugli,psnr,ssim,msssim,xpsnr'
 		);
 		expect(lines).toHaveLength(5);
 		expect(lines[1]).toBe(
-			'"encode ""one"".mp4",0,0.0000,90,85.5,40,0.98,0.99,45.5,my source.mp4,1920,1080,1280,720'
+			'"encode ""one"".mp4",0,0.0000,90,85.5,1.2,40,0.98,0.99,45.5,my source.mp4,1920,1080,1280,720'
 		);
-		expect(lines[2]).toContain('1,0.0400,80,72.25,38,0.96,0.97,42.25,');
-		expect(lines[4]).toContain('3,0.1200,,,,,,,');
+		expect(lines[2]).toContain('1,0.0400,80,72.25,2.5,38,0.96,0.97,42.25,');
+		expect(lines[4]).toContain('3,0.1200,,,,,,,,');
+	});
+});
+
+describe('butteraugli stats', () => {
+	it('reads the lower-is-better Butteraugli column', () => {
+		const stats = statsFor(result(), 'butteraugli');
+		expect(stats.count).toBe(3);
+		expect(stats.min).toBe(0.8);
+		expect(stats.max).toBe(2.5);
+		expect(stats.mean).toBeCloseTo(1.5, 6);
 	});
 });
 
